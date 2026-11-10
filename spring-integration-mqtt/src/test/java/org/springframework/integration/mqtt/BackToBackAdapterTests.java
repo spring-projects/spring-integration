@@ -130,7 +130,7 @@ public class BackToBackAdapterTests implements MosquittoContainerTest {
 		adapter.setDefaultTopic("mqtt-foo");
 		adapter.setBeanFactory(mock(BeanFactory.class));
 		EmbeddedHeadersJsonMessageMapper mapper = new EmbeddedHeadersJsonMessageMapper(
-				JacksonMessagingUtils.messagingAwareMapper("org.springframework"), "*");
+				JacksonMessagingUtils.messagingAwareMapper(Foo.class.getPackageName()), "*");
 		DefaultPahoMessageConverter converter = new DefaultPahoMessageConverter();
 		converter.setBytesMessageMapper(mapper);
 		converter.setBeanFactory(mock(BeanFactory.class));

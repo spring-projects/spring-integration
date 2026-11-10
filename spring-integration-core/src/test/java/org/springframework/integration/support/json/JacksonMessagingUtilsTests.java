@@ -5,12 +5,17 @@
 
 package org.springframework.integration.support.json;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.JacksonModule;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.module.kotlin.KotlinModule;
@@ -23,10 +28,12 @@ import org.springframework.messaging.support.GenericMessage;
 import org.springframework.util.MimeType;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * @author Jooyoung Pyoung
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 7.0
  */
@@ -113,6 +120,67 @@ class JacksonMessagingUtilsTests {
 
 		assertThat(json).isNotNull();
 		assertThat(json).contains("application/json");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"[\"java.util.concurrent.ConcurrentHashMap\",{}]",
+			"[\"java.util.concurrent.ForkJoinPool\",{}]",
+			"[\"[Ljava.util.concurrent.ConcurrentHashMap;\",[]]",
+			"[\"[Ljava.net.URL;\",[\"https://spring.io\"]]",
+			"[\"[[Ljava.net.URL;\",[[\"https://spring.io\"]]]"
+	})
+	void shouldRejectTypeNotInTrustedPackage(String typedValue) {
+		assertThatExceptionOfType(DatabindException.class)
+				.isThrownBy(() -> readTypedValue(this.mapper, typedValue))
+				.withMessageContaining("is not in the trusted packages");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"[\"java.lang.Class\",\"java.lang.Runtime\"]",
+			"[\"[Ljava.lang.Class;\",[\"java.lang.Runtime\"]]",
+			"[\"java.util.Timer\",{}]",
+			"[\"[Ljava.util.Timer;\",[[\"java.util.Timer\",{}]]]"
+	})
+	void shouldNeverTrustDangerousTypes(String typedValue) {
+		assertThatExceptionOfType(DatabindException.class)
+				.isThrownBy(() -> readTypedValue(this.mapper, typedValue))
+				.withMessageContaining("is never trusted for deserialization");
+
+		JsonMapper trustAllMapper = JacksonMessagingUtils.messagingAwareMapper("*");
+		assertThatExceptionOfType(DatabindException.class)
+				.isThrownBy(() -> readTypedValue(trustAllMapper, typedValue))
+				.withMessageContaining("is never trusted for deserialization");
+	}
+
+	@Test
+	void shouldTrustSubpackageWhenListedExplicitly() {
+		JsonMapper subpackageMapper = JacksonMessagingUtils.messagingAwareMapper("java.util.concurrent");
+
+		Object value = readTypedValue(subpackageMapper, "[\"java.util.concurrent.ConcurrentHashMap\",{}]");
+
+		assertThat(value).isInstanceOf(ConcurrentHashMap.class);
+	}
+
+	@Test
+	void shouldRoundTripArraysOfTrustedTypesInHeaders() {
+		GenericMessage<String> originalMessage =
+				new GenericMessage<>("payload", Map.of("names", new String[] {"first", "second"},
+								"numbers", new int[] {1, 2}, "bytes", new byte[] {3, 4}));
+
+		String json = this.mapper.writeValueAsString(originalMessage);
+		GenericMessage<?> deserializedMessage = this.mapper.readValue(json, GenericMessage.class);
+
+		MessageHeaders headers = deserializedMessage.getHeaders();
+		assertThat(headers.get("names", String[].class)).containsExactly("first", "second");
+		assertThat(headers.get("numbers", int[].class)).containsExactly(1, 2);
+		assertThat(headers.get("bytes", byte[].class)).containsExactly(3, 4);
+	}
+
+	private static Object readTypedValue(JsonMapper mapper, String typedValue) {
+		String json = "{\"@class\":\"java.util.HashMap\",\"value\":" + typedValue + "}";
+		return mapper.readValue(json, Map.class).get("value");
 	}
 
 	private static Set<String> getModuleNames(Stream<JacksonModule> modules) {
