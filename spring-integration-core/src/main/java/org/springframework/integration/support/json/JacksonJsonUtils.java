@@ -37,6 +37,7 @@ import org.springframework.messaging.support.GenericMessage;
  * @author Artem Bilan
  * @author Gary Russell
  * @author Youbin Wu
+ * @author Glenn Renfro
  *
  * @since 3.0
  * @deprecated Since 7.0 in favor of {@link JacksonMessagingUtils} for Jackson 3.
@@ -47,6 +48,7 @@ public final class JacksonJsonUtils {
 
 	/**
 	 * The packages to trust on JSON deserialization by default.
+	 * A package is matched exactly: its subpackages are not trusted.
 	 */
 	public static final List<String> DEFAULT_TRUSTED_PACKAGES =
 			List.of(
@@ -67,6 +69,11 @@ public final class JacksonJsonUtils {
 	 * Return an {@link ObjectMapper} if available,
 	 * supplied with Message specific serializers and deserializers.
 	 * Also configured to store typo info in the {@code @class} property.
+	 * <p>The trusted packages are appended to the {@link #DEFAULT_TRUSTED_PACKAGES}.
+	 * A package is matched exactly: its subpackages must be listed explicitly to be trusted.
+	 * The element type of an array is checked the same way.
+	 * The {@code java.lang.Class} and {@code java.util.Timer} types are never trusted,
+	 * even if their package or {@code *} is trusted.
 	 * @param trustedPackages the trusted Java packages for deserialization.
 	 * @return the mapper.
 	 * @throws IllegalStateException if an implementation is not available.
@@ -202,37 +209,28 @@ public final class JacksonJsonUtils {
 			DeserializationConfig config = (DeserializationConfig) context.getConfig();
 			JavaType result = this.delegate.typeFromId(context, id);
 
-			Package aPackage = result.getRawClass().getPackage();
+			Class<?> elementClass = TrustedTypesUtils.elementClass(result.getRawClass());
+			TrustedTypesUtils.assertNotNeverTrusted(id, elementClass);
+
+			Package aPackage = elementClass.getPackage();
 			if (aPackage == null || isTrustedPackage(aPackage.getName())) {
 				return result;
 			}
 
-			boolean isExplicitMixin = config.findMixInClassFor(result.getRawClass()) != null;
+			boolean isExplicitMixin = config.findMixInClassFor(elementClass) != null;
 			if (isExplicitMixin) {
 				return result;
 			}
 
 			throw new IllegalArgumentException("The class with " + id + " and name of " +
-					"" + result.getRawClass().getName() + " is not in the trusted packages: " +
+					"" + elementClass.getName() + " is not in the trusted packages: " +
 					"" + this.trustedPackages + ". " +
 					"If you believe this class is safe to deserialize, please provide its name or an explicit Mixin. " +
 					"If the serialization is only done by a trusted source, you can also enable default typing.");
 		}
 
 		private boolean isTrustedPackage(String packageName) {
-			if (!this.trustedPackages.isEmpty()) {
-				for (String trustedPackage : this.trustedPackages) {
-					if (packageName.equals(trustedPackage) ||
-							(!packageName.equals("java.util.logging")
-									&& packageName.startsWith(trustedPackage + "."))) {
-
-						return true;
-					}
-				}
-				return false;
-			}
-
-			return true;
+			return this.trustedPackages.isEmpty() || this.trustedPackages.contains(packageName);
 		}
 
 		@Override
