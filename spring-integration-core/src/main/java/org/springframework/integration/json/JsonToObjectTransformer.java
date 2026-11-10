@@ -7,7 +7,9 @@ package org.springframework.integration.json;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -44,6 +46,7 @@ import org.springframework.util.Assert;
  * @author Mark Fisher
  * @author Artem Bilan
  * @author Uwez Khan
+ * @author Glenn Renfro
  *
  * @since 2.0
  *
@@ -52,6 +55,13 @@ import org.springframework.util.Assert;
  * @see ResolvableType
  */
 public class JsonToObjectTransformer extends AbstractTransformer implements BeanClassLoaderAware {
+
+	/**
+	 * The types which are never trusted, even if their package or {@code *} is trusted.
+	 * The {@code java.lang.Class} loads any class by its name,
+	 * and the {@code java.util.Timer} starts a new thread when created.
+	 */
+	private static final List<String> NEVER_TRUSTED_TYPES = Arrays.asList("java.lang.Class", "java.util.Timer");
 
 	private final ResolvableType targetType;
 
@@ -156,8 +166,11 @@ public class JsonToObjectTransformer extends AbstractTransformer implements Bean
 	 * an untrusted package is rejected to prevent deserialization of arbitrary, potentially
 	 * dangerous classes supplied by an untrusted source. Add your own application packages
 	 * here to allow them, or use {@code "*"} to trust all packages (not recommended when the
-	 * type id headers may come from an untrusted source). This restriction does not apply to
-	 * a type configured explicitly via the constructor or {@link #setValueTypeExpression}.
+	 * type id headers may come from an untrusted source). A package is matched exactly:
+	 * its subpackages must be listed explicitly to be trusted. The element type of an array
+	 * is checked the same way. The {@code java.lang.Class} and {@code java.util.Timer} types
+	 * are never trusted, even if their package or {@code *} is trusted. This restriction does not
+	 * apply to a type configured explicitly via the constructor or {@link #setValueTypeExpression}.
 	 * @param trustedPackages the trusted Java packages for deserialization.
 	 * @since 5.5.22
 	 * @see org.springframework.integration.selector.AllowListMessageHeaderSelector
@@ -240,7 +253,14 @@ public class JsonToObjectTransformer extends AbstractTransformer implements Bean
 
 	private void assertTrustedPackages(ResolvableType valueType) {
 		Class<?> rawClass = valueType.getRawClass();
-		if (rawClass != null) {
+		while (rawClass != null && rawClass.isArray()) {
+			rawClass = rawClass.getComponentType();
+		}
+		if (rawClass != null && !rawClass.isPrimitive()) {
+			if (NEVER_TRUSTED_TYPES.contains(rawClass.getName())) {
+				throw new IllegalArgumentException("The class '" + rawClass.getName() +
+						"' is never trusted for deserialization.");
+			}
 			Package typePackage = rawClass.getPackage();
 			String packageName = (typePackage != null) ? typePackage.getName() : "";
 			if (!isTrustedPackage(packageName)) {
@@ -257,16 +277,7 @@ public class JsonToObjectTransformer extends AbstractTransformer implements Bean
 	}
 
 	private boolean isTrustedPackage(String packageName) {
-		if (this.trustedPackages.isEmpty()) {
-			return true;
-		}
-		for (String trustedPackage : this.trustedPackages) {
-			if (packageName.equals(trustedPackage) ||
-					(!packageName.equals("java.util.logging") && packageName.startsWith(trustedPackage + "."))) {
-				return true;
-			}
-		}
-		return false;
+		return this.trustedPackages.isEmpty() || this.trustedPackages.contains(packageName);
 	}
 
 	private static @Nullable ResolvableType obtainResolvableTypeFromHeadersIfAny(MessageHeaders headers,
