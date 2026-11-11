@@ -5,6 +5,9 @@
 
 package org.springframework.integration.http.management;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import jakarta.servlet.ServletException;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.integration.config.EnableIntegration;
 import org.springframework.integration.http.config.EnableControlBusController;
+import org.springframework.integration.support.management.ControlBusCommandRegistry;
 import org.springframework.jmx.export.annotation.ManagedOperation;
 import org.springframework.jmx.export.annotation.ManagedResource;
 import org.springframework.test.annotation.DirtiesContext;
@@ -24,7 +28,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -49,6 +57,9 @@ public class ControlBusControllerTests {
 
 	@Autowired
 	TestManagementComponent testManagementComponent;
+
+	@Autowired
+	ControlBusCommandRegistry controlBusCommandRegistry;
 
 	@BeforeEach
 	void setup() {
@@ -99,6 +110,180 @@ public class ControlBusControllerTests {
 		verify(this.testManagementComponent).operation2();
 	}
 
+	@Test
+	void controlBusCommandIsRejectedForNotDeclaredParameterType() throws Exception {
+		assertThatExceptionOfType(ServletException.class)
+				.isThrownBy(() -> this.mockMvc.perform(post("/control-bus/testManagementComponent.objectOperation")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "https://localhost/context.xml",
+										"parameterType": "java.lang.StringBuilder"
+									}
+								]
+								""")))
+				.withRootCauseInstanceOf(IllegalArgumentException.class)
+				.withStackTraceContaining("do not match the declared parameter types");
+
+		verify(this.testManagementComponent, never()).objectOperation(any());
+
+		this.mockMvc.perform(post("/control-bus/testManagementComponent.objectOperation")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "some value",
+										"parameterType": "java.lang.Object"
+									}
+								]
+								"""))
+				.andExpect(status().isOk());
+
+		verify(this.testManagementComponent).objectOperation(any());
+	}
+
+	@Test
+	void parameterTypeIsNotInitializedForControlBusCommand() {
+		assertThatExceptionOfType(ServletException.class)
+				.isThrownBy(() -> this.mockMvc.perform(post("/control-bus/testManagementComponent.objectOperation")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "some value",
+										"parameterType": "%s"
+									}
+								]
+								""".formatted(NotToInitialize.class.getName()))))
+				.withRootCauseInstanceOf(IllegalArgumentException.class);
+
+		assertThat(NOT_TO_INITIALIZE_FLAG.get()).isFalse();
+	}
+
+	@Test
+	void wrapperParameterTypeIsAcceptedForPrimitiveParameter() throws Exception {
+		this.mockMvc.perform(post("/control-bus/testManagementComponent.operation")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "2",
+										"parameterType": "java.lang.Integer"
+									}
+								]
+								"""))
+				.andExpect(status().isOk());
+
+		verify(this.testManagementComponent).operation(eq(2));
+	}
+
+	@Test
+	void onDemandCommandIsRejectedForNotDeclaredParameterType() {
+		assertThatExceptionOfType(ServletException.class)
+				.isThrownBy(() -> this.mockMvc.perform(post("/control-bus/plainManagementComponent.objectOperation")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "some value",
+										"parameterType": "java.lang.StringBuilder"
+									}
+								]
+								""")))
+				.withRootCauseInstanceOf(IllegalArgumentException.class)
+				.withStackTraceContaining("do not match the declared parameter types");
+
+		assertThat(this.controlBusCommandRegistry.getCommands().get("plainManagementComponent"))
+				.allSatisfy((commandMethod, expression) ->
+						assertThat(commandMethod.getParameterTypes()).doesNotContain(StringBuilder.class));
+	}
+
+	@Test
+	void restCommandIsRejectedForTypeResolvedViaMessagePath() {
+		// The message-based Control Bus resolves arguments by assignability
+		this.controlBusCommandRegistry.getExpressionForCommand("plainManagementComponent.messagePathOperation",
+				String.class);
+
+		assertThatExceptionOfType(ServletException.class)
+				.isThrownBy(() -> this.mockMvc.perform(post("/control-bus/plainManagementComponent.messagePathOperation")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "some value",
+										"parameterType": "java.lang.String"
+									}
+								]
+								""")))
+				.withRootCauseInstanceOf(IllegalArgumentException.class)
+				.withStackTraceContaining("do not match the declared parameter types");
+	}
+
+	@Test
+	void overloadedOnDemandCommandIsResolvedByExactParameterType() throws Exception {
+		this.mockMvc.perform(post("/control-bus/plainManagementComponent.overloaded")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "some value",
+										"parameterType": "java.lang.String"
+									}
+								]
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(content().string("string"));
+
+		this.mockMvc.perform(post("/control-bus/plainManagementComponent.overloaded")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "some value",
+										"parameterType": "java.lang.Object"
+									}
+								]
+								"""))
+				.andExpect(status().isOk())
+				// SpEL selects the overloaded method by the runtime argument type
+				.andExpect(content().string("string"));
+
+		assertThat(this.controlBusCommandRegistry.getCommands().get("plainManagementComponent").keySet())
+				.filteredOn((commandMethod) -> "overloaded".equals(commandMethod.getMethodName()))
+				.extracting((commandMethod) -> commandMethod.getParameterTypes()[0])
+				.containsExactlyInAnyOrder(String.class, Object.class);
+	}
+
+	@Test
+	void arrayParameterTypeIsAccepted() throws Exception {
+		this.mockMvc.perform(post("/control-bus/plainManagementComponent.arrayLength")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								[
+									{
+										"value": "first,second",
+										"parameterType": "java.lang.String[]"
+									}
+								]
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(content().string("2"));
+	}
+
+	static final AtomicBoolean NOT_TO_INITIALIZE_FLAG = new AtomicBoolean();
+
+	static final class NotToInitialize {
+
+		static {
+			NOT_TO_INITIALIZE_FLAG.set(true);
+		}
+
+		NotToInitialize(String value) {
+		}
+
+	}
+
 	@Configuration
 	@EnableWebMvc
 	@EnableIntegration
@@ -108,6 +293,11 @@ public class ControlBusControllerTests {
 		@Bean
 		TestManagementComponent testManagementComponent() {
 			return spy(new TestManagementComponent());
+		}
+
+		@Bean
+		PlainManagementComponent plainManagementComponent() {
+			return new PlainManagementComponent();
 		}
 
 	}
@@ -133,6 +323,43 @@ public class ControlBusControllerTests {
 		@ManagedOperation
 		public int operation2() {
 			return 123;
+		}
+
+		@ManagedOperation
+		public void objectOperation(Object input) {
+
+		}
+
+	}
+
+	/**
+	 * Not eligible for eager registration, so the commands are resolved on demand.
+	 */
+	public static class PlainManagementComponent {
+
+		@ManagedOperation
+		public void objectOperation(Object input) {
+
+		}
+
+		@ManagedOperation
+		public void messagePathOperation(Object input) {
+
+		}
+
+		@ManagedOperation
+		public String overloaded(Object input) {
+			return "object";
+		}
+
+		@ManagedOperation
+		public String overloaded(String input) {
+			return "string";
+		}
+
+		@ManagedOperation
+		public int arrayLength(String[] input) {
+			return input.length;
 		}
 
 	}
