@@ -32,20 +32,6 @@ final class TrustedTypesUtils {
 	}
 
 	/**
-	 * Return the element class of the provided type: the type itself if it is not an array,
-	 * otherwise the component type of the innermost array dimension.
-	 * @param type the type to resolve the element class for.
-	 * @return the element class.
-	 */
-	static Class<?> elementClass(Class<?> type) {
-		Class<?> elementClass = type;
-		while (elementClass.isArray()) {
-			elementClass = elementClass.getComponentType();
-		}
-		return elementClass;
-	}
-
-	/**
 	 * Assert that the provided element class is not one of the never trusted types.
 	 * @param id the type id the element class has been resolved from.
 	 * @param elementClass the element class to check.
