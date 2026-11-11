@@ -169,8 +169,22 @@ public class ControlBusCommandRegistry
 
 		String methodName = matcher.group("methodName");
 
-		CommandMethod commandMethod = new CommandMethod(beanName, methodName, parameterTypes);
-		return populateCommandMethod(commandMethod, (key) -> buildExpressionForMethodToCall(commandMethod));
+		CommandMethod requestedCommandMethod = new CommandMethod(beanName, methodName, parameterTypes);
+		Map<CommandMethod, Expression> beanControlBusCommands = this.controlBusCommands.get(beanName);
+		if (beanControlBusCommands != null) {
+			Expression expression = beanControlBusCommands.get(requestedCommandMethod);
+			if (expression != null) {
+				return expression;
+			}
+		}
+
+		Object bean = this.applicationContext.getBean(beanName);
+		Method methodForCommand = findMethodForCommand(bean, requestedCommandMethod);
+		// Register the command by the declared method parameter types, not the requested ones
+		CommandMethod commandMethod =
+				new CommandMethod(beanName, methodName, methodForCommand.getParameterTypes());
+		return populateCommandMethod(commandMethod,
+				(key) -> buildExpressionForMethodToCall(commandMethod, methodForCommand));
 	}
 
 	private void populateExpressionForCommand(String beanName, Method methodForCommand) {
@@ -198,8 +212,7 @@ public class ControlBusCommandRegistry
 		}
 	}
 
-	private Expression buildExpressionForMethodToCall(CommandMethod commandMethod) {
-		Object bean = this.applicationContext.getBean(commandMethod.beanName);
+	private static Method findMethodForCommand(Object bean, CommandMethod commandMethod) {
 		Set<Method> candidates = MethodIntrospector.selectMethods(bean.getClass(),
 				(ReflectionUtils.MethodFilter) method -> commandMethod.methodName.equals(method.getName()));
 
@@ -207,13 +220,19 @@ public class ControlBusCommandRegistry
 				candidates.stream()
 						.filter(method ->
 								areParameterTypesEqual(method.getParameterTypes(), commandMethod.parameterTypes))
-						.findFirst();
+						.findFirst()
+						.or(() ->
+								candidates.stream()
+										.filter(method ->
+												areParameterTypesAssignable(method.getParameterTypes(),
+														commandMethod.parameterTypes))
+										.findFirst());
 
 		Assert.isTrue(methodForCommand.isPresent(),
 				() -> "No method '%s' found in bean '%s' for parameter types '%s'"
 						.formatted(commandMethod.methodName, bean, Arrays.toString(commandMethod.parameterTypes)));
 
-		return buildExpressionForMethodToCall(commandMethod, methodForCommand.get());
+		return methodForCommand.get();
 	}
 
 	private static boolean isBeanEligible(Object bean) {
@@ -250,10 +269,29 @@ public class ControlBusCommandRegistry
 		return EXPRESSION_PARSER.parseExpression(expression);
 	}
 
-	private static boolean areParameterTypesEqual(Class<?>[] lhsTypes, Class<?>[] rhsTypes) {
+	private static boolean areParameterTypesAssignable(Class<?>[] lhsTypes, Class<?>[] rhsTypes) {
 		if (lhsTypes.length == rhsTypes.length) {
 			for (int i = 0; i < lhsTypes.length; i++) {
 				if (!ClassUtils.isAssignable(lhsTypes[i], rhsTypes[i])) {
+					return false;
+				}
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Compare parameter types for exact equality, only treating a primitive and its wrapper as equal.
+	 * @param lhsTypes the first parameter types to compare.
+	 * @param rhsTypes the second parameter types to compare.
+	 * @return true if parameter types are equal.
+	 */
+	private static boolean areParameterTypesEqual(Class<?>[] lhsTypes, Class<?>[] rhsTypes) {
+		if (lhsTypes.length == rhsTypes.length) {
+			for (int i = 0; i < lhsTypes.length; i++) {
+				if (!ClassUtils.resolvePrimitiveIfNecessary(lhsTypes[i])
+						.equals(ClassUtils.resolvePrimitiveIfNecessary(rhsTypes[i]))) {
 					return false;
 				}
 			}
@@ -318,7 +356,9 @@ public class ControlBusCommandRegistry
 		@Override
 		public int hashCode() {
 			int result = Objects.hash(this.beanName, this.methodName);
-			result = 31 * result + Arrays.hashCode(this.parameterTypes);
+			for (Class<?> parameterType : this.parameterTypes) {
+				result = 31 * result + ClassUtils.resolvePrimitiveIfNecessary(parameterType).hashCode();
+			}
 			return result;
 		}
 
