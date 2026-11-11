@@ -5,6 +5,7 @@
 
 package org.springframework.integration.support.json;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * Tests for the trusted packages restriction of the {@link JacksonJsonUtils#messagingAwareMapper(String...)}.
@@ -25,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * Remove this class together with the deprecated {@link JacksonJsonUtils}.
  *
  * @author Glenn Renfro
+ * @author Artem Bilan
  *
  * @since 5.5.24
  */
@@ -86,6 +89,23 @@ class JacksonJsonUtilsTests {
 	private static Object readTypedValue(ObjectMapper mapper, String typedValue) throws Exception {
 		String json = "{\"@class\":\"java.util.HashMap\",\"value\":" + typedValue + "}";
 		return mapper.readValue(json, Map.class).get("value");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"[\"java.util.ArrayList<java.net.URL>\",[\"https://spring.io\"]]",
+			"[\"java.util.HashMap<java.lang.String,java.util.List<java.net.URL>>\",{\"key\":[\"https://spring.io\"]}]"
+	})
+	void shouldRejectUntrustedTypeInGenericTypeId(String json) {
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> this.mapper.readValue(json, Object.class))
+				.withMessageContaining("java.net.URL is not in the trusted packages");
+	}
+
+	@Test
+	void shouldDeserializeTrustedGenericTypeIds() throws Exception {
+		assertThat(this.mapper.readValue("[\"java.util.ArrayList<java.lang.String>\",[\"value\"]]", Object.class))
+				.isEqualTo(List.of("value"));
 	}
 
 }

@@ -5,6 +5,7 @@
 
 package org.springframework.integration.support.json;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +30,7 @@ import org.springframework.util.MimeType;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * @author Jooyoung Pyoung
@@ -187,6 +189,23 @@ class JacksonMessagingUtilsTests {
 		return modules
 				.map(JacksonModule::getModuleName)
 				.collect(Collectors.toUnmodifiableSet());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"[\"java.util.ArrayList<java.net.URL>\",[\"https://spring.io\"]]",
+			"[\"java.util.HashMap<java.lang.String,java.util.List<java.net.URL>>\",{\"key\":[\"https://spring.io\"]}]"
+	})
+	void shouldRejectUntrustedTypeInGenericTypeId(String json) {
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> mapper.readValue(json, Object.class))
+				.withMessageContaining("java.net.URL is not in the trusted packages");
+	}
+
+	@Test
+	void shouldDeserializeTrustedGenericTypeIds() {
+		assertThat(mapper.readValue("[\"java.util.ArrayList<java.lang.String>\",[\"value\"]]", Object.class))
+				.isEqualTo(List.of("value"));
 	}
 
 }
