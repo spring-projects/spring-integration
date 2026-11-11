@@ -20,6 +20,8 @@ import org.springframework.expression.Expression;
 import org.springframework.format.support.FormattingConversionService;
 import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.support.management.ControlBusCommandRegistry;
+import org.springframework.util.Assert;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -83,20 +85,70 @@ public class ControlBusController implements BeanFactoryAware, InitializingBean 
 		if (!CollectionUtils.isEmpty(arguments)) {
 			parameterTypes = arguments.stream()
 					.map(CommandArgument::parameterType)
+					.map(ControlBusController::resolveParameterType)
 					.toArray(Class<?>[]::new);
 		}
 
 		Expression commandExpression = this.controlBusCommandRegistry.getExpressionForCommand(command, parameterTypes);
+		assertExactParameterTypes(command, commandExpression, parameterTypes);
 
 		@Nullable Object[] parameterValues = null;
 
 		if (!CollectionUtils.isEmpty(arguments)) {
-			parameterValues = arguments.stream()
-					.map((arg) -> this.conversionService.convert(arg.value, arg.parameterType))
-					.toArray(Object[]::new);
+			parameterValues = new Object[arguments.size()];
+			for (int i = 0; i < parameterValues.length; i++) {
+				parameterValues[i] = this.conversionService.convert(arguments.get(i).value(), parameterTypes[i]);
+			}
 		}
 
 		return commandExpression.getValue(this.evaluationContext, parameterValues);
+	}
+
+	/**
+	 * Load the class for the requested parameter type without its initialization,
+	 * so no static initializers are executed before the type is verified against the command method.
+	 */
+	private static Class<?> resolveParameterType(String parameterType) {
+		try {
+			return ClassUtils.forName(parameterType, ClassUtils.getDefaultClassLoader());
+		}
+		catch (ClassNotFoundException | LinkageError ex) {
+			throw new IllegalArgumentException("Cannot resolve parameter type: " + parameterType, ex);
+		}
+	}
+
+	/**
+	 * The REST request provides parameter types to convert argument values to.
+	 * Only exactly declared method parameter types are allowed for conversion,
+	 * otherwise an arbitrary class could be instantiated for an {@link Object} method parameter.
+	 */
+	private void assertExactParameterTypes(String command, Expression commandExpression, Class<?>[] parameterTypes) {
+		String expressionString = commandExpression.getExpressionString();
+		boolean exactMatch =
+				this.controlBusCommandRegistry.getCommands()
+						.values()
+						.stream()
+						.flatMap((commandsForBean) -> commandsForBean.entrySet().stream())
+						.filter((commandEntry) -> expressionString.equals(commandEntry.getValue()))
+						.anyMatch((commandEntry) ->
+								areParameterTypesEqual(commandEntry.getKey().getParameterTypes(), parameterTypes));
+
+		Assert.isTrue(exactMatch,
+				() -> "The parameter types '%s' do not match the declared parameter types for the command '%s'"
+						.formatted(Arrays.toString(parameterTypes), command));
+	}
+
+	private static boolean areParameterTypesEqual(Class<?>[] lhsTypes, Class<?>[] rhsTypes) {
+		if (lhsTypes.length != rhsTypes.length) {
+			return false;
+		}
+		for (int i = 0; i < lhsTypes.length; i++) {
+			if (!ClassUtils.resolvePrimitiveIfNecessary(lhsTypes[i])
+					.equals(ClassUtils.resolvePrimitiveIfNecessary(rhsTypes[i]))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static ControlBusBean createControlBusBean(String beanName,
@@ -125,7 +177,7 @@ public class ControlBusController implements BeanFactoryAware, InitializingBean 
 
 	}
 
-	public record CommandArgument(String value, Class<?> parameterType) {
+	public record CommandArgument(String value, String parameterType) {
 
 	}
 
