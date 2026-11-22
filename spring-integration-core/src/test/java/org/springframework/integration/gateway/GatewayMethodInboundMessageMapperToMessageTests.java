@@ -8,6 +8,7 @@ package org.springframework.integration.gateway;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +19,7 @@ import org.springframework.integration.expression.FunctionExpression;
 import org.springframework.integration.mapping.MessageMappingException;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.test.support.TestApplicationContextAware;
+import org.springframework.integration.test.util.TestUtils;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Headers;
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
  * @author Mark Fisher
  * @author Gary Russell
  * @author Artem Bilan
+ * @author WooSeung Kim
  */
 public class GatewayMethodInboundMessageMapperToMessageTests implements TestApplicationContextAware {
 
@@ -283,9 +286,23 @@ public class GatewayMethodInboundMessageMapperToMessageTests implements TestAppl
 		assertThat(message.getHeaders().get("2")).isEqualTo(mapB.get("2"));
 	}
 
+	@Test
+	void parameterPayloadExpressionCacheIsConcurrent() throws Exception {
+		Method method = TestService.class.getMethod("sendPayloadExpression", String.class);
+		GatewayMethodInboundMessageMapper mapper = new GatewayMethodInboundMessageMapper(method);
+		mapper.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+
+		assertThat(mapper.toMessage(new Object[] {"payload"}, null))
+				.extracting(Message::getPayload).isEqualTo("PAYLOAD");
+		assertThat(TestUtils.<Object>getPropertyValue(mapper, "parameterPayloadExpressions"))
+				.isInstanceOf(ConcurrentMap.class);
+	}
+
 	private interface TestService {
 
 		void sendPayload(String payload);
+
+		void sendPayloadExpression(@Payload("toUpperCase()") String payload);
 
 		void sendPayloadAndHeader(String payload, @Header("foo") String foo);
 
