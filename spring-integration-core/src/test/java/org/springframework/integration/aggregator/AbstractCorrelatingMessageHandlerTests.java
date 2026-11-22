@@ -7,6 +7,7 @@ package org.springframework.integration.aggregator;
 
 import java.lang.reflect.Method;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -16,10 +17,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 
 import org.springframework.beans.DirectFieldAccessor;
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
@@ -33,13 +38,19 @@ import org.springframework.integration.test.support.TestApplicationContextAware;
 import org.springframework.integration.test.util.TestUtils;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.GenericMessage;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -381,50 +392,108 @@ public class AbstractCorrelatingMessageHandlerTests implements TestApplicationCo
 		assertThat(receive).isNotNull();
 	}
 
-	@Test
-	@Disabled("Time sensitive: the empty group might be removed before main thread reaches assertion for size")
-	public void testScheduleRemoveAnEmptyGroupAfterConfiguredDelay() throws Exception {
-		final MessageGroupStore groupStore = new SimpleMessageStore();
-		AggregatingMessageHandler handler = new AggregatingMessageHandler(group -> group, groupStore);
+	static List<Object> correlationKeys() {
+		return List.of("order-17", 17L, "550e8400-e29b-41d4-a716-446655440000");
+	}
 
-		final List<Message<?>> outputMessages = new ArrayList<>();
-		handler.setOutputChannel((message, timeout) -> {
-			/*
-			 * Executes when group 'bar' completes normally
-			 */
-			outputMessages.add(message);
-			return true;
-		});
-		handler.setReleaseStrategy(group -> group.size() == 1);
+	@ParameterizedTest
+	@MethodSource("correlationKeys")
+	void testScheduleRemoveAnEmptyGroupAfterConfiguredDelay(Object correlationKey) {
+		SimpleMessageStore store = new SimpleMessageStore();
+		QueueChannel output = new QueueChannel();
+		ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+		scheduler.afterPropertiesSet();
+		try {
+			AggregatingMessageHandler handler = aggregator(store, output, scheduler);
+			Message<?> order = MessageBuilder.withPayload("order").setCorrelationId(correlationKey).build();
+			handler.handleMessage(order);
+			assertThat(output.receive(0)).isNotNull();
+			await().until(store::getMessageGroupCount, count -> count == 0);
 
-		handler.setMinimumTimeoutForEmptyGroups(100);
-
-		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
-		taskScheduler.afterPropertiesSet();
-		handler.setTaskScheduler(taskScheduler);
-
-		Message<String> message = MessageBuilder.withPayload("foo")
-				.setCorrelationId("bar")
-				.build();
-		handler.handleMessage(message);
-
-		assertThat(outputMessages.size()).isEqualTo(1);
-
-		assertThat(TestUtils.<Map<?, ?>>getPropertyValue(handler, "messageStore.groupIdToMessageGroup").size())
-				.isEqualTo(1);
-
-		Thread.sleep(100);
-
-		int n = 0;
-
-		while (!TestUtils.<Map<?, ?>>getPropertyValue(handler, "messageStore.groupIdToMessageGroup").isEmpty()
-				&& n++ < 200) {
-			Thread.sleep(50);
+			handler.handleMessage(order);
+			assertThat(output.receive(0)).isNotNull();
 		}
+		finally {
+			scheduler.destroy();
+		}
+	}
 
-		assertThat(n < 200).isTrue();
-		assertThat(TestUtils.<Map<?, ?>>getPropertyValue(handler, "messageStore.groupIdToMessageGroup").size())
-				.isEqualTo(0);
+	@Test
+	void scheduledRemovalChecksTheCurrentGroup() {
+		SimpleMessageStore store = new SimpleMessageStore();
+		TaskScheduler scheduler = mock();
+		given(scheduler.schedule(any(Runnable.class), any(Instant.class))).willReturn(mock());
+		AggregatingMessageHandler handler = aggregator(store, new QueueChannel(), scheduler);
+		handler.setMinimumTimeoutForEmptyGroups(TimeUnit.DAYS.toMillis(1));
+		for (String key : List.of("empty", "nonempty", "recent")) {
+			handler.handleMessage(MessageBuilder.withPayload("order").setCorrelationId(key).build());
+		}
+		store.addMessageToGroup("nonempty", new GenericMessage<>("pending"));
+		store.getMessageGroup("nonempty").setLastModified(1L);
+		store.getMessageGroup("empty").setLastModified(1L);
+
+		ArgumentCaptor<Runnable> removal = ArgumentCaptor.captor();
+		verify(scheduler, times(3)).schedule(removal.capture(), any(Instant.class));
+		removal.getAllValues().forEach(Runnable::run);
+
+		assertThat(store.getMessageGroupCount()).isEqualTo(2);
+		assertThat(store.getMessageGroup("nonempty").size()).isOne();
+		assertThat(store.getMessageGroup("recent").isComplete()).isTrue();
+	}
+
+	@Test
+	void rescheduledRemovalUsesTheCorrelationKey() throws InterruptedException {
+		SimpleMessageStore store = new SimpleMessageStore();
+		ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+		scheduler.afterPropertiesSet();
+		try {
+			AggregatingMessageHandler handler = aggregator(store, new QueueChannel(), scheduler);
+			ReentrantLock lock = spy(new ReentrantLock());
+			doCallRealMethod().doThrow(new InterruptedException()).doCallRealMethod().when(lock).lockInterruptibly();
+			handler.setLockRegistry(key -> lock);
+			handler.handleMessage(MessageBuilder.withPayload("order").setCorrelationId("order-17").build());
+			await().until(store::getMessageGroupCount, count -> count == 0);
+			verify(lock, times(3)).lockInterruptibly();
+		}
+		finally {
+			scheduler.destroy();
+		}
+	}
+
+	@Test
+	void partialResequencerReleaseSchedulesRemoval() {
+		SimpleMessageStore store = new SimpleMessageStore();
+		SequenceSizeReleaseStrategy release = new SequenceSizeReleaseStrategy();
+		release.setReleasePartialSequences(true);
+		ResequencingMessageHandler handler = new ResequencingMessageHandler(
+				new ResequencingMessageGroupProcessor(), store, null, release);
+		QueueChannel output = new QueueChannel();
+		handler.setOutputChannel(output);
+		handler.setMinimumTimeoutForEmptyGroups(100);
+		ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+		scheduler.afterPropertiesSet();
+		try {
+			handler.setTaskScheduler(scheduler);
+			handler.handleMessage(MessageBuilder.withPayload("first").setCorrelationId("order-17")
+					.setSequenceNumber(1).setSequenceSize(2).build());
+			assertThat(output.receive(0)).isNotNull();
+			await().until(store::getMessageGroupCount, count -> count == 0);
+		}
+		finally {
+			scheduler.destroy();
+		}
+	}
+
+	private static AggregatingMessageHandler aggregator(SimpleMessageStore store, QueueChannel output,
+			TaskScheduler scheduler) {
+
+		AggregatingMessageHandler handler =
+				new AggregatingMessageHandler(new DefaultAggregatingMessageGroupProcessor(), store);
+		handler.setOutputChannel(output);
+		handler.setReleaseStrategy(group -> group.size() == 1);
+		handler.setMinimumTimeoutForEmptyGroups(100);
+		handler.setTaskScheduler(scheduler);
+		return handler;
 	}
 
 	@Test
