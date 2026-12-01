@@ -940,7 +940,8 @@ public class JmsOutboundGateway extends AbstractReplyProducingMessageHandler
 				}
 			}
 			else {
-				messageSelector = "JMSCorrelationID = '" + jmsRequest.getJMSCorrelationID() + "'";
+				messageSelector =
+						"JMSCorrelationID = '" + jmsRequest.getJMSCorrelationID().replaceAll("'", "''") + "'";
 			}
 
 			sendRequestMessage(jmsRequest, messageProducer, priority);

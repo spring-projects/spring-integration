@@ -229,6 +229,9 @@ NOTE: The following setting in `FileWritingMessageHandler` is also sensitive: `d
 - `spring-integration-jdbc`
  * `stored_procedure_expression`
 
+- `spring-integration-jms`
+ * `jms_correlationId`
+
 - `spring-integration-jmx`
  * `jmx_objectName`
  * `jmx_operationName`
