@@ -456,6 +456,10 @@ If you set `allowMultiFetch` to `true` you must process all the retrieved record
 
 Messages emitted by this adapter contain a header `kafka_remainingRecords` with a count of records remaining from the previous poll.
 
+NOTE: The `KafkaConsumer` is not thread-safe, so the adapter lets only one thread use it at a time.
+If a message is acknowledged on a different thread than the one that received it (for example, after it is handed off to an `ExecutorChannel`), the acknowledgment blocks until the adapter's current `poll()` returns.
+This wait can last up to the `pollTimeout` configured on the `ConsumerProperties`, or longer while the consumer is waiting for partitions to be assigned.
+
 Starting with version `6.2`, the `KafkaMessageSource` supports an `ErrorHandlingDeserializer` provided in the consumer properties.
 A `DeserializationException` is extracted from record headers and thrown to the called.
 With a `SourcePollingChannelAdapter` this exception is wrapped into an `ErrorMessage` and published to its `errorChannel`.
