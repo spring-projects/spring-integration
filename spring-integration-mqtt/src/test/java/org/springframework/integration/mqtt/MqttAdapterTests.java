@@ -17,7 +17,9 @@ import java.util.function.Supplier;
 import javax.net.SocketFactory;
 
 import org.aopalliance.intercept.MethodInterceptor;
+import org.eclipse.paho.client.mqttv3.IMqttActionListener;
 import org.eclipse.paho.client.mqttv3.IMqttAsyncClient;
+import org.eclipse.paho.client.mqttv3.IMqttMessageListener;
 import org.eclipse.paho.client.mqttv3.IMqttToken;
 import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
@@ -28,6 +30,7 @@ import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.MqttToken;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 
 import org.springframework.aop.framework.ProxyFactoryBean;
@@ -165,8 +168,6 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 			connectCalled.set(true);
 			return token;
 		}).given(client).connect(any(MqttConnectOptions.class));
-		willReturn(token).given(client).subscribe(any(String[].class), any(int[].class), any());
-
 		final MqttDeliveryToken deliveryToken = mock(MqttDeliveryToken.class);
 		final AtomicBoolean publishCalled = new AtomicBoolean();
 		willAnswer(invocation -> {
@@ -227,11 +228,11 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 
 		var subscribeToken = mock(MqttToken.class);
 		given(subscribeToken.getGrantedQos()).willReturn(new int[] {2});
-		given(client.subscribe(any(String[].class), any(int[].class), any()))
-				.willReturn(subscribeToken);
+		completeSubscribe(client, subscribeToken);
 
 		var adapter = new MqttPahoMessageDrivenChannelAdapter(clientManager, "mqtt-foo");
 		adapter.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		adapter.setApplicationEventPublisher(mock(ApplicationEventPublisher.class));
 		adapter.afterPropertiesSet();
 
 		// when
@@ -241,7 +242,8 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 
 		// then
 		verify(client, never()).connect(any(MqttConnectOptions.class));
-		verify(client).subscribe(eq(new String[] {"mqtt-foo"}), any(int[].class), any());
+		verify(client).subscribe(eq(new String[] {"mqtt-foo"}), any(int[].class), any(), any(IMqttActionListener.class),
+				any(IMqttMessageListener[].class));
 		verify(client).unsubscribe(new String[] {"mqtt-foo"});
 		verify(client, never()).disconnect();
 		verify(client, never()).disconnect(anyLong());
@@ -286,8 +288,8 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 			connectCalled.set(true);
 			return token;
 		}).given(client).connect(any(MqttConnectOptions.class));
-		given(client.subscribe(any(String[].class), any(int[].class), any())).willReturn(token);
 		given(token.getGrantedQos()).willReturn(new int[] {2});
+		completeSubscribe(client, token);
 
 		final AtomicReference<MqttCallbackExtended> callback = new AtomicReference<>();
 		willAnswer(invocation -> {
@@ -433,7 +435,7 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 
 		IMqttToken token = mock(IMqttToken.class);
 		given(token.getGrantedQos()).willReturn(new int[] {0x80});
-		willReturn(token).given(client).subscribe(any(String[].class), any(int[].class), any());
+		completeSubscribe(client, token);
 
 		MqttPahoMessageDrivenChannelAdapter adapter = new MqttPahoMessageDrivenChannelAdapter("foo", "bar", factory,
 				"baz", "fix");
@@ -480,7 +482,7 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 
 		IMqttToken token = mock(IMqttToken.class);
 		given(token.getGrantedQos()).willReturn(new int[] {2, 0});
-		willReturn(token).given(client).subscribe(any(String[].class), any(int[].class), any());
+		completeSubscribe(client, token);
 
 		MqttPahoMessageDrivenChannelAdapter adapter =
 				new MqttPahoMessageDrivenChannelAdapter("tcp://mqtt.host", "bar", factory, "baz", "fix");
@@ -545,8 +547,8 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 		given(client.isConnected()).willReturn(true);
 		IMqttToken token = mock(IMqttToken.class);
 		given(client.connect(any(MqttConnectOptions.class))).willReturn(token);
-		given(client.subscribe(any(String[].class), any(int[].class), any())).willReturn(token);
 		given(token.getGrantedQos()).willReturn(new int[] {2});
+		completeSubscribe(client, token);
 		MqttPahoMessageDrivenChannelAdapter adapter = new MqttPahoMessageDrivenChannelAdapter("client", factory, "foo");
 		adapter.setApplicationEventPublisher(mock(ApplicationEventPublisher.class));
 		adapter.setOutputChannel(new NullChannel());
@@ -575,16 +577,26 @@ public class MqttAdapterTests implements TestApplicationContextAware {
 		return adapter;
 	}
 
+	private static void completeSubscribe(IMqttAsyncClient client, IMqttToken token) throws MqttException {
+		willAnswer(invocation -> {
+			invocation.<IMqttActionListener>getArgument(3).onSuccess(token);
+			return token;
+		}).given(client).subscribe(any(String[].class), any(int[].class), any(), any(IMqttActionListener.class),
+				any(IMqttMessageListener[].class));
+	}
+
 	private void verifyUnsubscribe(IMqttAsyncClient client) throws Exception {
 		verify(client).connect(any(MqttConnectOptions.class));
-		verify(client).subscribe(any(String[].class), any(int[].class), any());
+		verify(client).subscribe(any(String[].class), any(int[].class), any(), any(IMqttActionListener.class),
+				any(IMqttMessageListener[].class));
 		verify(client).unsubscribe(any(String[].class));
 		verify(client).disconnectForcibly(anyLong(), anyLong());
 	}
 
 	private void verifyNotUnsubscribe(IMqttAsyncClient client) throws Exception {
 		verify(client).connect(any(MqttConnectOptions.class));
-		verify(client).subscribe(any(String[].class), any(int[].class), any());
+		verify(client).subscribe(any(String[].class), any(int[].class), any(), any(IMqttActionListener.class),
+				any(IMqttMessageListener[].class));
 		verify(client, never()).unsubscribe(any(String[].class));
 		verify(client).disconnectForcibly(anyLong(), anyLong());
 	}
