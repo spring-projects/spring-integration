@@ -18,9 +18,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -28,6 +34,7 @@ import java.util.stream.Stream;
 
 import org.apache.commons.logging.Log;
 import org.apache.kafka.clients.consumer.CloseOptions;
+import org.apache.kafka.clients.consumer.CommitFailedException;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
@@ -41,6 +48,8 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.record.TimestampType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
@@ -49,6 +58,8 @@ import org.springframework.core.log.LogMessage;
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.integration.StaticMessageHeaderAccessor;
 import org.springframework.integration.acks.AcknowledgmentCallback;
+import org.springframework.integration.kafka.inbound.KafkaMessageSource.KafkaAckCallback;
+import org.springframework.integration.kafka.inbound.KafkaMessageSource.KafkaAckInfo;
 import org.springframework.integration.test.util.TestUtils;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.ConsumerPostProcessor;
@@ -63,10 +74,14 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
@@ -77,6 +92,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * @author Gary Russell
@@ -954,6 +970,153 @@ class MessageSourceTests {
 		inOrder.verify(consumer).resume(anyCollection());
 		inOrder.verify(consumer).poll(any(Duration.class));
 		inOrder.verify(consumer).close(any(CloseOptions.class));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = AcknowledgmentCallback.Status.class, names = {"ACCEPT", "REQUEUE"})
+	void ackFromAnotherThreadWaitsForPoll(AcknowledgmentCallback.Status status) throws Exception {
+		TopicPartition topicPartition = new TopicPartition("ackTopic", 0);
+		Consumer<String, String> consumer = ackTestConsumer(topicPartition);
+		CountDownLatch pollEntered = new CountDownLatch(1);
+		CountDownLatch releasePoll = new CountDownLatch(1);
+		AtomicBoolean pollInProgress = new AtomicBoolean();
+		AtomicBoolean overlapped = new AtomicBoolean();
+		given(consumer.poll(any(Duration.class)))
+				.willReturn(singleRecord(topicPartition))
+				.willAnswer(invocation -> {
+					pollInProgress.set(true);
+					pollEntered.countDown();
+					releasePoll.await(10, TimeUnit.SECONDS);
+					pollInProgress.set(false);
+					return ConsumerRecords.empty();
+				});
+		willAnswer(invocation -> {
+			overlapped.compareAndSet(false, pollInProgress.get());
+			return null;
+		}).given(consumer).commitSync(anyMap(), any(Duration.class));
+		willAnswer(invocation -> {
+			overlapped.compareAndSet(false, pollInProgress.get());
+			return null;
+		}).given(consumer).seek(any(TopicPartition.class), anyLong());
+		KafkaMessageSource<String, String> source = ackTestSource(consumer);
+		ExecutorService executor = Executors.newFixedThreadPool(2);
+		try {
+			Message<?> received = source.receive();
+			assertThat(received).isNotNull();
+			AcknowledgmentCallback ackCallback = StaticMessageHeaderAccessor.getAcknowledgmentCallback(received);
+			assertThat(ackCallback).isNotNull();
+
+			executor.execute(source::receive);
+			assertThat(pollEntered.await(10, TimeUnit.SECONDS)).isTrue();
+
+			CompletableFuture<Void> ackFuture =
+					CompletableFuture.runAsync(() -> ackCallback.acknowledge(status), executor);
+			ReentrantLock consumerLock = TestUtils.getPropertyValue(source, "consumerLock");
+			assertThat(consumerLock).isNotNull();
+			await().until(consumerLock::hasQueuedThreads);
+			assertThat(ackFuture).isNotDone();
+
+			releasePoll.countDown();
+			ackFuture.get(10, TimeUnit.SECONDS);
+			assertThat(overlapped.get()).isFalse();
+			if (status == AcknowledgmentCallback.Status.ACCEPT) {
+				verify(consumer).commitSync(Map.of(topicPartition, new OffsetAndMetadata(1L)), Duration.ofSeconds(30));
+			}
+			else {
+				verify(consumer).seek(topicPartition, 0L);
+			}
+		}
+		finally {
+			releasePoll.countDown();
+			executor.shutdownNow();
+			source.destroy();
+		}
+	}
+
+	@Test
+	void ackReleasesLockWhenCommitFails() {
+		TopicPartition topicPartition = new TopicPartition("ackTopic", 0);
+		Consumer<String, String> consumer = ackTestConsumer(topicPartition);
+		given(consumer.poll(any(Duration.class))).willReturn(singleRecord(topicPartition));
+		KafkaMessageSource<String, String> source = ackTestSource(consumer);
+		AtomicBoolean lockHeldOnCommit = new AtomicBoolean();
+		willAnswer(invocation -> {
+			lockHeldOnCommit.set(TestUtils.<ReentrantLock>getPropertyValue(source, "consumerLock")
+					.isHeldByCurrentThread());
+			throw new CommitFailedException();
+		}).given(consumer).commitSync(anyMap(), any(Duration.class));
+		try {
+			Message<?> received = source.receive();
+			assertThat(received).isNotNull();
+			AcknowledgmentCallback ackCallback = StaticMessageHeaderAccessor.getAcknowledgmentCallback(received);
+			assertThat(ackCallback).isNotNull();
+
+			assertThatExceptionOfType(CommitFailedException.class)
+					.isThrownBy(() -> ackCallback.acknowledge(AcknowledgmentCallback.Status.ACCEPT));
+			assertThat(lockHeldOnCommit.get()).isTrue();
+			assertThat(TestUtils.<ReentrantLock>getPropertyValue(source, "consumerLock"))
+					.isNotNull()
+					.extracting(ReentrantLock::isLocked)
+					.isEqualTo(false);
+			assertThat(ackCallback.isAcknowledged()).isTrue();
+		}
+		finally {
+			source.destroy();
+		}
+	}
+
+	@Test
+	void ackWithNonLockMonitorSynchronizesOnIt() {
+		TopicPartition topicPartition = new TopicPartition("ackTopic", 0);
+		Object monitor = new Object();
+		AtomicBoolean monitorHeld = new AtomicBoolean();
+		Consumer<String, String> consumer = mock();
+		willAnswer(invocation -> {
+			monitorHeld.set(Thread.holdsLock(monitor));
+			return null;
+		}).given(consumer).seek(any(TopicPartition.class), anyLong());
+		KafkaAckInfo<String, String> ackInfo = mock();
+		Set<KafkaAckInfo<String, String>> inflight =
+				Collections.synchronizedSet(new LinkedHashSet<>(Set.of(ackInfo)));
+		given(ackInfo.getConsumerMonitor()).willReturn(monitor);
+		given(ackInfo.getConsumer()).willReturn(consumer);
+		given(ackInfo.getTopicPartition()).willReturn(topicPartition);
+		given(ackInfo.getRecord()).willReturn(singleRecord(topicPartition).iterator().next());
+		given(ackInfo.getOffsets()).willReturn(Map.of(topicPartition, inflight));
+		KafkaAckCallback<String, String> ackCallback = new KafkaAckCallback<>(ackInfo, null);
+
+		ackCallback.acknowledge(AcknowledgmentCallback.Status.REQUEUE);
+
+		verify(consumer).seek(topicPartition, 0L);
+		assertThat(monitorHeld.get()).isTrue();
+		assertThat(ackCallback.isAcknowledged()).isTrue();
+	}
+
+	private static Consumer<String, String> ackTestConsumer(TopicPartition topicPartition) {
+		Consumer<String, String> consumer = mock();
+		willAnswer(invocation -> {
+			invocation.<ConsumerRebalanceListener>getArgument(1).onPartitionsAssigned(List.of(topicPartition));
+			return null;
+		}).given(consumer).subscribe(anyCollection(), any(ConsumerRebalanceListener.class));
+		return consumer;
+	}
+
+	private static ConsumerRecords<String, String> singleRecord(TopicPartition topicPartition) {
+		ConsumerRecord<String, String> record =
+				new ConsumerRecord<>(topicPartition.topic(), topicPartition.partition(), 0L, 0L,
+						TimestampType.NO_TIMESTAMP_TYPE, 0, 0, null,
+						"payload", new RecordHeaders(), Optional.empty());
+		return new ConsumerRecords<>(Map.of(topicPartition, List.of(record)), Map.of());
+	}
+
+	private static KafkaMessageSource<String, String> ackTestSource(Consumer<String, String> consumer) {
+		ConsumerFactory<String, String> consumerFactory = mock();
+		willReturn(Map.of(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 1)).given(consumerFactory)
+				.getConfigurationProperties();
+		given(consumerFactory.createConsumer(isNull(), anyString(), isNull(), any())).willReturn(consumer);
+		ConsumerProperties consumerProperties = new ConsumerProperties("ackTopic");
+		consumerProperties.setSyncCommitTimeout(Duration.ofSeconds(30));
+		return new KafkaMessageSource<>(consumerFactory, consumerProperties);
 	}
 
 }
