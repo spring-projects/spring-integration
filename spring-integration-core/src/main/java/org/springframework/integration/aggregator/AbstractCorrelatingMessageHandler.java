@@ -598,7 +598,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 					afterRelease(messageGroup, completedMessages);
 				}
 				if (!isExpireGroupsUponCompletion() && this.minimumTimeoutForEmptyGroups > 0) {
-					removeEmptyGroupAfterTimeout(groupIdUuid, this.minimumTimeoutForEmptyGroups);
+					removeEmptyGroupAfterTimeout(correlationKey, groupIdUuid, this.minimumTimeoutForEmptyGroups);
 				}
 			}
 			else {
@@ -639,7 +639,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 		return false;
 	}
 
-	private void removeEmptyGroupAfterTimeout(UUID groupId, long timeout) {
+	private void removeEmptyGroupAfterTimeout(Object correlationKey, UUID groupId, long timeout) {
 		ScheduledFuture<?> scheduledFuture =
 				getTaskScheduler()
 						.schedule(() -> {
@@ -653,7 +653,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 									 * Obtain a fresh state for group from the MessageStore,
 									 * since it could be changed while we have waited for lock.
 									 */
-									MessageGroup groupNow = this.messageStore.getMessageGroup(groupId);
+									MessageGroup groupNow = this.messageStore.getMessageGroup(correlationKey);
 									boolean removeGroup = groupNow.size() == 0 &&
 											groupNow.getLastModified()
 													<= (System.currentTimeMillis() - this.minimumTimeoutForEmptyGroups);
@@ -670,7 +670,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 								Thread.currentThread().interrupt();
 								this.logger.debug(() -> "Thread was interrupted while trying to obtain lock."
 										+ "Rescheduling empty MessageGroup [ " + groupId + "] for removal.");
-								removeEmptyGroupAfterTimeout(groupId, timeout);
+								removeEmptyGroupAfterTimeout(correlationKey, groupId, timeout);
 							}
 
 						}, Instant.now().plusMillis(timeout));
