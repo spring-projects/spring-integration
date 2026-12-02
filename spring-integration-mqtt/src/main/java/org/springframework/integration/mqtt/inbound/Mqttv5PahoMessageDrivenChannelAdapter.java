@@ -20,6 +20,7 @@ import java.util.stream.IntStream;
 
 import org.eclipse.paho.mqttv5.client.IMqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.IMqttToken;
+import org.eclipse.paho.mqttv5.client.MqttActionListener;
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttCallback;
 import org.eclipse.paho.mqttv5.client.MqttClientPersistence;
@@ -509,19 +510,35 @@ public class Mqttv5PahoMessageDrivenChannelAdapter
 			MqttProperties subscriptionProperties = new MqttProperties();
 			// Make use of mqttSession.getNextSubscriptionIdentifier() if available in connection
 			subscriptionProperties.setSubscriptionIdentifiers(List.of(0));
-			this.mqttClient.subscribe(mqttSubscriptions, null, null, this::messageArrived, subscriptionProperties)
-					.waitForCompletion(getCompletionTimeout());
-			String message = "Connected and subscribed to " + Arrays.toString(mqttSubscriptions);
-			logger.debug(message);
-			applicationEventPublisher.publishEvent(new MqttSubscribedEvent(this, message));
+			// Subscribe and handle subscription state asynchronously (logging and application event forwarding).
+			this.mqttClient.subscribe(mqttSubscriptions, null, new MqttActionListener() {
+
+				@Override
+				public void onSuccess(IMqttToken asyncActionToken) {
+					String message = "Connected and subscribed to " + Arrays.toString(mqttSubscriptions);
+					logger.debug(message);
+					applicationEventPublisher.publishEvent(
+							new MqttSubscribedEvent(Mqttv5PahoMessageDrivenChannelAdapter.this, message));
+				}
+
+				@Override
+				public void onFailure(IMqttToken asyncActionToken, Throwable exception) {
+					subscribeFailed(exception, mqttSubscriptions);
+				}
+
+			}, this::messageArrived, subscriptionProperties);
 		}
 		catch (MqttException ex) {
-			applicationEventPublisher.publishEvent(new MqttConnectionFailedEvent(this, ex));
-			logger.error(ex, () -> "Error subscribing to " + Arrays.toString(mqttSubscriptions));
+			subscribeFailed(ex, mqttSubscriptions);
 		}
 		finally {
 			this.topicLock.unlock();
 		}
+	}
+
+	private void subscribeFailed(Throwable ex, MqttSubscription[] mqttSubscriptions) {
+		getApplicationEventPublisher().publishEvent(new MqttConnectionFailedEvent(this, ex));
+		logger.error(ex, () -> "Error subscribing to " + Arrays.toString(mqttSubscriptions));
 	}
 
 	private MqttSubscription @Nullable [] obtainSubscriptions() {
