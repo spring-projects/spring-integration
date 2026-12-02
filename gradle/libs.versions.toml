@@ -1,14 +1,14 @@
 [versions]
 # Spring Portfolio dependencies. Usually managed by release train
-micrometerTracingVersion = "1.7.4-SNAPSHOT"
-micrometerVersion = "1.17.4-SNAPSHOT"
-reactorVersion = "2025.0.10-SNAPSHOT"
-springAmqpVersion = "4.1.4-SNAPSHOT"
-springDataVersion = "2026.0.4-SNAPSHOT"
+micrometerTracingVersion = "1.7.4-INTERNAL-SNAPSHOT"
+micrometerVersion = "1.17.4-INTERNAL-SNAPSHOT"
+reactorVersion = "2025.0.10-INTERNAL-SNAPSHOT"
+springAmqpVersion = "4.1.4-INTERNAL-SNAPSHOT"
+springDataVersion = "2026.0.4-INTERNAL-SNAPSHOT"
 springGraphqlVersion = "2.0.8-SNAPSHOT"
-springKafkaVersion = "4.1.4-SNAPSHOT"
-springSecurityVersion = "7.1.4-SNAPSHOT"
-springVersion = "7.0.12-SNAPSHOT"
+springKafkaVersion = "4.1.4-INTERNAL-SNAPSHOT"
+springSecurityVersion = "7.1.4-INTERNAL-SNAPSHOT"
+springVersion = "7.0.12-INTERNAL-SNAPSHOT"
 springWsVersion = "5.0.5-SNAPSHOT"
 
 # Third-party dependencies
