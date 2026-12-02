@@ -1015,7 +1015,7 @@ class MessageSourceTests {
 
 			CompletableFuture<Void> ackFuture =
 					CompletableFuture.runAsync(() -> ackCallback.acknowledge(status), executor);
-			ReentrantLock consumerLock = TestUtils.getPropertyValue(source, "consumerLock");
+			var consumerLock = TestUtils.getPropertyValue(source, "consumerLock", ReentrantLock.class);
 			assertThat(consumerLock).isNotNull();
 			await().until(consumerLock::hasQueuedThreads);
 			assertThat(ackFuture).isNotDone();
@@ -1045,7 +1045,7 @@ class MessageSourceTests {
 		KafkaMessageSource<String, String> source = ackTestSource(consumer);
 		AtomicBoolean lockHeldOnCommit = new AtomicBoolean();
 		willAnswer(invocation -> {
-			lockHeldOnCommit.set(TestUtils.<ReentrantLock>getPropertyValue(source, "consumerLock")
+			lockHeldOnCommit.set(TestUtils.getPropertyValue(source, "consumerLock", ReentrantLock.class)
 					.isHeldByCurrentThread());
 			throw new CommitFailedException();
 		}).given(consumer).commitSync(anyMap(), any(Duration.class));
@@ -1058,7 +1058,7 @@ class MessageSourceTests {
 			assertThatExceptionOfType(CommitFailedException.class)
 					.isThrownBy(() -> ackCallback.acknowledge(AcknowledgmentCallback.Status.ACCEPT));
 			assertThat(lockHeldOnCommit.get()).isTrue();
-			assertThat(TestUtils.<ReentrantLock>getPropertyValue(source, "consumerLock"))
+			assertThat(TestUtils.getPropertyValue(source, "consumerLock", ReentrantLock.class))
 					.isNotNull()
 					.extracting(ReentrantLock::isLocked)
 					.isEqualTo(false);
