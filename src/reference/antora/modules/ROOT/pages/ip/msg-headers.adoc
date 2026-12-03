@@ -59,10 +59,10 @@ Described after this table.
 Note that, unlike the other header constants, this constant is in the `MessageHeaders` class, not the `IpHeaders` class.
 |===
 
-For inbound messages, `ip_hostname`, `ip_address`, `ip_tcp_remotePort`, and `ip_connectionId` are mapped by the default `TcpHeaderMapper`.
+For inbound messages, `ip_hostname`, `ip_address`, `ip_tcp_remotePort`, and `ip_connectionId` are mapped by the default `TcpMessageMapper`.
 If you set the mapper's `addContentTypeHeader` property to `true`, the mapper sets the `contentType` header (`application/octet-stream;charset="UTF-8"`, by default).
 You can change the default by setting the `contentType` property.
-You can add additional headers by subclassing `TcpHeaderMapper` and overriding the `supplyCustomHeaders` method.
+You can add additional headers by subclassing `TcpMessageMapper` and overriding the `supplyCustomHeaders` method.
 For example, when you use SSL, you can add properties of the `SSLSession` by obtaining the session object from the `TcpConnection` object, which is provided as an argument to the `supplyCustomHeaders` method.
 
 For outbound messages, `String` payloads are converted to `byte[]` with the default (`UTF-8`) charset.

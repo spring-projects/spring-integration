@@ -9,7 +9,7 @@ In all cases, the template takes care of reliably closing the session.
 For more information, see the https://docs.spring.io/spring-integration/api/org/springframework/integration/file/remote/RemoteFileTemplate.html[Javadoc for `RemoteFileTemplate`] There is a subclass for SFTP: https://docs.spring.io/spring-integration/api/org/springframework/integration/sftp/session/SftpRemoteFileTemplate.html[`SftpRemoteFileTemplate`].
 
 We added additional methods in version 4.1, including `getClientInstance()`.
-It provides access to the underlying `ChannelSftp`, which enables access to low-level APIs.
+It provides access to the underlying `SftpClient`, which enables access to low-level APIs.
 
 Version 5.0 introduced the `RemoteFileOperations.invoke(OperationsCallback<F, T> action)` method.
 This method lets several `RemoteFileOperations` calls be called in the scope of the same thread-bounded `Session`.

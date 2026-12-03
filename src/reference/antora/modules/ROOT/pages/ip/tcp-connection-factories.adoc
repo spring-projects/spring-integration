@@ -89,7 +89,7 @@ Connection factories are configured to use serializers and deserializers to conv
 This is accomplished by providing a deserializer and a serializer for inbound and outbound messages, respectively.
 Spring Integration provides a number of standard serializers and deserializers.
 
-`ByteArrayCrlfSerializer`^*^ converts a byte array to a stream of bytes followed by carriage return and linefeed characters (`\r\n`).
+`ByteArrayCrLfSerializer`^*^ converts a byte array to a stream of bytes followed by carriage return and linefeed characters (`\r\n`).
 This is the default serializer (and deserializer) and can be used (for example) with telnet as a client.
 
 The `ByteArraySingleTerminatorSerializer`^*^ converts a byte array to a stream of bytes followed by a single termination character (the default is `0x00`).

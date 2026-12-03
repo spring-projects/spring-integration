@@ -24,7 +24,7 @@ Testing such an integration solution is still a challenge, both from an end-to-e
 Several existing tools can help to test or mock some integration protocols, and they work well with Spring Integration channel adapters.
 Examples of such tools include the following:
 
-* Spring `MockMVC` and its `MockRestServiceServer` can be used for testing HTTP.
+* Spring `MockMvc` and its `MockRestServiceServer` can be used for testing HTTP.
 * Some RDBMS vendors provide embedded data bases for JDBC or JPA support.
 * ActiveMQ can be embedded for testing JMS or STOMP protocols.
 * There are tools for embedded MongoDB and Redis.
