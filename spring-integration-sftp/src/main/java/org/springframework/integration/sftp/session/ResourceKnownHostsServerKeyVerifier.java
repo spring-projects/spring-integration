@@ -38,6 +38,7 @@ import org.springframework.util.Assert;
  *
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Seunghyeon An
  *
  * @since 6.0
  *
@@ -97,7 +98,8 @@ public class ResourceKnownHostsServerKeyVerifier implements ServerKeyVerifier {
 						keys.add(new KnownHostsServerKeyVerifier.HostEntryPair(entry, key));
 					}
 					else if (logger.isDebugEnabled()) {
-						logger.debug("Skipping known host entry with unsupported key: " + entry);
+						logger.debug("Skipping known host entry with unsupported key type: "
+								+ entry.getKeyEntry().getKeyType());
 					}
 				}
 				return keys;
