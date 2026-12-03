@@ -477,7 +477,7 @@ This can be useful in asynchronous situations when you need to propagate an `Exc
 To do so, you can either return an `Exception` (as the `reply` from some service) or throw it.
 Generally, even with an asynchronous flow, the framework takes care of propagating an exception thrown by the downstream flow back to the gateway.
 The https://github.com/spring-projects/spring-integration-samples/tree/main/intermediate/tcp-client-server-multiplex[TCP Client-Server Multiplex] sample demonstrates both techniques to return the exception to the caller.
-It emulates a socket IO error to the waiting thread by using an `aggregator` with `group-timeout` (see xref:aggregator.adoc#agg-and-group-to[Aggregator and Group Timeout]) and a `MessagingTimeoutException` reply on the discard flow.
+It emulates a socket IO error to the waiting thread by using an `aggregator` with `group-timeout` (see xref:aggregator.adoc#agg-and-group-to[Aggregator and Group Timeout]) and a `MessageTimeoutException` reply on the discard flow.
 
 [[gateway-timeouts]]
 == Gateway Timeouts

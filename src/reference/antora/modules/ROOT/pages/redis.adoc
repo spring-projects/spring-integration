@@ -795,7 +795,7 @@ ReactiveRedisStreamMessageProducer messageProducer =
 <2> A `StreamReceiver.StreamReceiverOptions` to consume redis stream using reactive infrastructure.
 <3> A `SmartLifecycle` attribute to specify whether this endpoint should start automatically after the application context starts or not.
 It defaults to `true`.
-If `false`, `RedisStreamMessageProducer` should be started manually `messageProducer.start()`.
+If `false`, `ReactiveRedisStreamMessageProducer` should be started manually `messageProducer.start()`.
 <4> If `false`, received messages are not auto acknowledged.
 The acknowledgement of the message will be deferred to the client-consuming message.
 It defaults to `true`.

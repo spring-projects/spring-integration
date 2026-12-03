@@ -211,7 +211,7 @@ XML::
 [[kafka-inbound]]
 == Message-driven Channel Adapter
 
-The `KafkaMessageDrivenChannelAdapter` (`<int-kafka:message-driven-channel-adapter>`) uses a `spring-kafka` `KafkaMessageListenerContainer` or `ConcurrentListenerContainer`.
+The `KafkaMessageDrivenChannelAdapter` (`<int-kafka:message-driven-channel-adapter>`) uses a `spring-kafka` `KafkaMessageListenerContainer` or `ConcurrentMessageListenerContainer`.
 
 Also, the `mode` attribute is available.
 It can accept values of `record` or `batch` (default: `record`).

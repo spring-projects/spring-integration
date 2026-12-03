@@ -229,8 +229,8 @@ XML::
 ======
 
 Starting with version 4.3, the transformer handles embedded `Part` instances (as well as `Multipart` instances, which were handled previously).
-The transformer is a subclass of `AbstractMailTransformer` that maps the address and subject headers from the preceding list.
-When performing some other transformation on the message, consider subclassing `AbstractMailTransformer`.
+The transformer is a subclass of `AbstractMailMessageTransformer` that maps the address and subject headers from the preceding list.
+When performing some other transformation on the message, consider subclassing `AbstractMailMessageTransformer`.
 
 Starting with version 5.4, when no `headerMapper` is provided, `autoCloseFolder` is `false` and `simpleContent` is `false`, the `MimeMessage` is returned as-is in the payload of the Spring message produced.
 This way, the content of the `MimeMessage` is loaded on demand when referenced, later in the flow.

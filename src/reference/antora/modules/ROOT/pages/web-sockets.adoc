@@ -122,7 +122,7 @@ For more configuration options, see xref:web-sockets.adoc#web-sockets-namespace[
 [[web-socket-outbound-adapter]]
 == WebSocket Outbound Channel Adapter
 
-The `WebSocketOutboundChannelAdapter`:
+The `WebSocketOutboundMessageHandler`:
 
 . Accepts Spring Integration messages from its `MessageChannel`
 . Determines the `WebSocketSession` `id` from the `MessageHeaders`
@@ -205,7 +205,7 @@ Defaults to `false`, assuming that this container is started from the xref:web-s
 The lower the value, the earlier this endpoint starts and the later it stops.
 The default is `Integer.MAX_VALUE`.
 Values can be negative.
-See https://docs.spring.io/spring/docs/current/javadoc-api/org/springframework/context/SmartLifecycle.html[`SmartLifeCycle`].
+See https://docs.spring.io/spring/docs/current/javadoc-api/org/springframework/context/SmartLifecycle.html[`SmartLifecycle`].
 <11> A `Map` of `HttpHeaders` to be used with the Handshake request.
 
 [[int-websocket:server-container-attributes]]
@@ -336,7 +336,7 @@ Defaults to `true`.
 The lower the value, the earlier this endpoint starts and the later it stops.
 The default is `Integer.MIN_VALUE`.
 Values can be negative.
-See https://docs.spring.io/spring/docs/current/javadoc-api/org/springframework/context/SmartLifecycle.html[`SmartLifeCycle`].
+See https://docs.spring.io/spring/docs/current/javadoc-api/org/springframework/context/SmartLifecycle.html[`SmartLifecycle`].
 
 [[int-websocket:inbound-channel-adapter-attributes]]
 === `<int-websocket:inbound-channel-adapter>` Attributes

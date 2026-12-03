@@ -87,7 +87,7 @@ public UnicastSendingMessageHandler handler() {
 }
 ----
 
-(or `MulticastSendingChannelAdapter` for multicast).
+(or `MulticastSendingMessageHandler` for multicast).
 
 [[outbound-udp-adapters-java-dsl-configuration]]
 == Outbound UDP Adapters (Java DSL Configuration)

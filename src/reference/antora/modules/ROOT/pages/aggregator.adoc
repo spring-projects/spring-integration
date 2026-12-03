@@ -32,7 +32,7 @@ You can override this default strategy by providing a reference to a custom `Rel
 
 The Aggregation API consists of a number of classes:
 
-* The interface `MessageGroupProcessor`, and its subclasses: `MethodInvokingAggregatingMessageGroupProcessor` and `ExpressionEvaluatingMessageGroupProcessor`
+* The interface `MessageGroupProcessor`, and its subclasses: `MethodInvokingMessageGroupProcessor` and `ExpressionEvaluatingMessageGroupProcessor`
 * The `ReleaseStrategy` interface and its default implementation: `SimpleSequenceSizeReleaseStrategy`
 * The `CorrelationStrategy` interface and its default implementation: `HeaderAttributeCorrelationStrategy`
 

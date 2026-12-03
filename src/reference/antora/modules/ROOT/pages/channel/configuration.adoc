@@ -332,7 +332,7 @@ You can also provide your own implementation of the `MessageGroupStore` interfac
 
 Since version 4.0, we recommend that `QueueChannel` instances be configured to use a `ChannelMessageStore`, if possible.
 These are generally optimized for this use, as compared to a general message store.
-If the `ChannelMessageStore` is a `ChannelPriorityMessageStore`, the messages are received in FIFO within priority order.
+If the `ChannelMessageStore` is a `PriorityCapableChannelMessageStore`, the messages are received in FIFO within priority order.
 The notion of priority is determined by the message store implementation.
 For example, the following example shows the Java configuration for the xref:mongodb.adoc#mongodb-priority-channel-message-store[MongoDB Channel Message Store]:
 
