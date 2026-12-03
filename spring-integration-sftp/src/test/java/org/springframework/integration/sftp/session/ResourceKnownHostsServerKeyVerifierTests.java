@@ -6,6 +6,7 @@
 package org.springframework.integration.sftp.session;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.when;
  *
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Seunghyeon An
  *
  * @since 6.0
  */
@@ -84,7 +86,6 @@ public class ResourceKnownHostsServerKeyVerifierTests {
 	}
 
 	@Test
-	@SuppressWarnings({"unchecked", "rawtypes"})
 	void revokedEntryIsRejectedEvenWhenStaleNonRevokedDuplicateIsPresent() throws GeneralSecurityException {
 		String host = "sftp.example.com";
 
@@ -100,12 +101,49 @@ public class ResourceKnownHostsServerKeyVerifierTests {
 				new ResourceKnownHostsServerKeyVerifier(new ByteArrayResource(knownHosts.getBytes()));
 
 		var address = new SshdSocketAddress(host, 22);
-		ClientSession session = mock(RETURNS_DEEP_STUBS);
-		when(session.getFactoryManager().getRandomFactory()).thenReturn((Factory) JceRandomFactory.INSTANCE);
-		when(session.getConnectAddress()).thenReturn(address);
+		ClientSession session = mockClientSession(address);
 
 		assertThat(verifier.verifyServerKey(session, address, key))
 				.isFalse();
+	}
+
+	@Test
+	void unsupportedKeyTypeEntryIsSkippedAndValidEntriesStillLoad() throws GeneralSecurityException {
+		String unsupportedHost = "unsupported.example.com";
+		String supportedHost = "supported.example.com";
+
+		PublicKey validKey = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic();
+		String encodedValidKey = PublicKeyEntry.toString(validKey);
+		String base64KeyData = encodedValidKey.substring(encodedValidKey.indexOf(' ') + 1);
+
+		String knownHosts =
+				unsupportedHost + " ssh-unsupported " + base64KeyData + "\n"
+						+ supportedHost + " " + encodedValidKey + "\n";
+
+		ResourceKnownHostsServerKeyVerifier verifier =
+				new ResourceKnownHostsServerKeyVerifier(
+						new ByteArrayResource(knownHosts.getBytes(StandardCharsets.UTF_8)));
+
+		var supportedAddress = new SshdSocketAddress(supportedHost, 22);
+		ClientSession supportedSession = mockClientSession(supportedAddress);
+
+		assertThat(verifier.verifyServerKey(supportedSession, supportedAddress, validKey))
+				.isTrue();
+
+		var unsupportedAddress = new SshdSocketAddress(unsupportedHost, 22);
+		ClientSession unsupportedSession = mockClientSession(unsupportedAddress);
+
+		assertThat(verifier.verifyServerKey(unsupportedSession, unsupportedAddress, validKey))
+				.isFalse();
+	}
+
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static ClientSession mockClientSession(SshdSocketAddress address) {
+		ClientSession session = mock(RETURNS_DEEP_STUBS);
+		when(session.getFactoryManager().getRandomFactory())
+				.thenReturn((Factory) JceRandomFactory.INSTANCE);
+		when(session.getConnectAddress()).thenReturn(address);
+		return session;
 	}
 
 	private static Map<SshdSocketAddress, KnownHostEntry> loadEntries(Path file) throws IOException {
