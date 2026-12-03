@@ -8,6 +8,7 @@ package org.springframework.integration.ip.tcp.connection;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PushbackInputStream;
+import java.net.InetSocketAddress;
 import java.nio.channels.SocketChannel;
 import java.security.GeneralSecurityException;
 
@@ -18,6 +19,7 @@ import javax.net.ssl.SSLParameters;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.log.LogAccessor;
 import org.springframework.util.Assert;
 
 /**
@@ -25,11 +27,14 @@ import org.springframework.util.Assert;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 2.2
  *
  */
 public class DefaultTcpNioSSLConnectionSupport extends AbstractTcpConnectionSupport implements TcpNioConnectionSupport {
+
+	private static final LogAccessor LOGGER = new LogAccessor(DefaultTcpNioSSLConnectionSupport.class);
 
 	private final SSLContext sslContext;
 
@@ -47,6 +52,7 @@ public class DefaultTcpNioSSLConnectionSupport extends AbstractTcpConnectionSupp
 	 * Create an instance.
 	 * @param sslContextSupport the ssl context support.
 	 * @param sslVerifyHost true to verify the host during handshake.
+	 * Applies to client connections only; servers authenticate clients through the trust store.
 	 * @since 5.0.8
 	 */
 	public DefaultTcpNioSSLConnectionSupport(TcpSSLContextSupport sslContextSupport, boolean sslVerifyHost) {
@@ -68,15 +74,7 @@ public class DefaultTcpNioSSLConnectionSupport extends AbstractTcpConnectionSupp
 	public TcpNioConnection createNewConnection(SocketChannel socketChannel, boolean server, boolean lookupHost,
 			@Nullable ApplicationEventPublisher applicationEventPublisher, @Nullable String connectionFactoryName) {
 
-		SSLEngine sslEngine = this.sslContext.createSSLEngine();
-		postProcessSSLEngine(sslEngine);
-		if (this.sslVerifyHost) {
-			SSLParameters sslParameters = sslEngine.getSSLParameters();
-			// HTTPS works for any TCP connection.
-			// It checks SAN (Subject Alternative Name) as well as CN.
-			sslParameters.setEndpointIdentificationAlgorithm("HTTPS");
-			sslEngine.setSSLParameters(sslParameters);
-		}
+		SSLEngine sslEngine = createSslEngine(socketChannel, server);
 		TcpNioSSLConnection tcpNioSSLConnection;
 		if (isPushbackCapable()) {
 			tcpNioSSLConnection = new PushBackTcpNioSSLConnection(socketChannel, server, lookupHost,
@@ -91,7 +89,48 @@ public class DefaultTcpNioSSLConnectionSupport extends AbstractTcpConnectionSupp
 	}
 
 	/**
+	 * Create the {@link SSLEngine} for a new connection.
+	 * A client engine is created with the peer host and port, which hostname verification
+	 * and SNI need; the host is the one the client connection factory connected to.
+	 * @param socketChannel the channel.
+	 * @param server true if this is a server connection.
+	 * @return the engine.
+	 */
+	SSLEngine createSslEngine(SocketChannel socketChannel, boolean server) {
+		InetSocketAddress remoteAddress = server ? null : remoteAddress(socketChannel);
+		SSLEngine sslEngine = remoteAddress != null
+				? this.sslContext.createSSLEngine(remoteAddress.getHostString(), remoteAddress.getPort())
+				: this.sslContext.createSSLEngine();
+		if (this.sslVerifyHost && !server) {
+			SSLParameters sslParameters = sslEngine.getSSLParameters();
+			// HTTPS works for any TCP connection.
+			// It checks SAN (Subject Alternative Name) as well as CN.
+			sslParameters.setEndpointIdentificationAlgorithm("HTTPS");
+			sslEngine.setSSLParameters(sslParameters);
+		}
+		postProcessSSLEngine(sslEngine);
+		return sslEngine;
+	}
+
+	private static @Nullable InetSocketAddress remoteAddress(SocketChannel socketChannel) {
+		// The channel keeps the unresolved address the client connection factory connected to,
+		// so getHostString() returns the configured host (needed for hostname verification and SNI);
+		// do not resolve it again.
+		try {
+			return socketChannel.getRemoteAddress() instanceof InetSocketAddress inetSocketAddress
+					? inetSocketAddress
+					: null;
+		}
+		catch (IOException ex) {
+			LOGGER.debug(ex, "Could not obtain the remote address; creating the SSLEngine without a peer host");
+			return null;
+		}
+	}
+
+	/**
 	 * Subclasses can post-process the ssl engine (set properties).
+	 * Invoked after the endpoint identification algorithm has been applied,
+	 * so any {@link SSLParameters} changes made here take precedence.
 	 * @param sslEngine the engine.
 	 * @since 4.3.7
 	 */

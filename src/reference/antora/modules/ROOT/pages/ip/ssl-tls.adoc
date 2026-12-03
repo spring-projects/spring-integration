@@ -64,8 +64,15 @@ Starting with version 5.0.8, you can configure whether to enable host verificati
 Starting with version 5.1, it is enabled by default; the mechanism to disable it depends on whether you are using NIO.
 
 Host verification is used to ensure the server you are connected to matches information in the certificate, even if the certificate is trusted.
+With host verification enabled, the client checks the server certificate's subject alternative names (or its common name) against the `host` configured on the client connection factory, so use a hostname or IP address that appears in the certificate.
 
-When using NIO, configure the `DefaultTcpNioSSLConnectionSupport`, for example.
+With NIO, host verification applies to client connections only.
+Server connections authenticate clients through the trust store (for example, by calling `setNeedClientAuth(true)` in `postProcessSSLEngine`).
+
+NOTE: Before versions 7.1.4 and 7.2.1, NIO client connections failed the TLS handshake when host verification was enabled.
+Since those versions, the NIO client `SSLEngine` is created with the configured host and port, which also enables SNI for hostnames.
+
+To disable host verification when using NIO, configure the `DefaultTcpNioSSLConnectionSupport`, for example.
 
 [source, java]
 ----
