@@ -6,6 +6,7 @@
 package org.springframework.integration.sftp.session;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
@@ -105,6 +106,43 @@ public class ResourceKnownHostsServerKeyVerifierTests {
 		when(session.getConnectAddress()).thenReturn(address);
 
 		assertThat(verifier.verifyServerKey(session, address, key))
+				.isFalse();
+	}
+
+	@Test
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	void unsupportedKeyTypeEntryIsSkippedAndValidEntriesStillLoad() throws GeneralSecurityException {
+		String unsupportedHost = "unsupported.example.com";
+		String supportedHost = "supported.example.com";
+
+		PublicKey validKey = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic();
+		String encodedValidKey = PublicKeyEntry.toString(validKey);
+		String base64KeyData = encodedValidKey.substring(encodedValidKey.indexOf(' ') + 1);
+
+		String knownHosts =
+				unsupportedHost + " ssh-unsupported " + base64KeyData + "\n"
+						+ supportedHost + " " + encodedValidKey + "\n";
+
+		ResourceKnownHostsServerKeyVerifier verifier =
+				new ResourceKnownHostsServerKeyVerifier(
+						new ByteArrayResource(knownHosts.getBytes(StandardCharsets.UTF_8)));
+
+		var supportedAddress = new SshdSocketAddress(supportedHost, 22);
+		ClientSession supportedSession = mock(RETURNS_DEEP_STUBS);
+		when(supportedSession.getFactoryManager().getRandomFactory())
+				.thenReturn((Factory) JceRandomFactory.INSTANCE);
+		when(supportedSession.getConnectAddress()).thenReturn(supportedAddress);
+
+		assertThat(verifier.verifyServerKey(supportedSession, supportedAddress, validKey))
+				.isTrue();
+
+		var unsupportedAddress = new SshdSocketAddress(unsupportedHost, 22);
+		ClientSession unsupportedSession = mock(RETURNS_DEEP_STUBS);
+		when(unsupportedSession.getFactoryManager().getRandomFactory())
+				.thenReturn((Factory) JceRandomFactory.INSTANCE);
+		when(unsupportedSession.getConnectAddress()).thenReturn(unsupportedAddress);
+
+		assertThat(verifier.verifyServerKey(unsupportedSession, unsupportedAddress, validKey))
 				.isFalse();
 	}
 

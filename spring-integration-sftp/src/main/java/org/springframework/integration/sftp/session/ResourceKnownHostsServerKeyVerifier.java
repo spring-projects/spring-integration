@@ -27,6 +27,7 @@ import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.config.keys.PublicKeyEntryResolver;
 import org.apache.sshd.common.util.GenericUtils;
 import org.apache.sshd.common.util.net.SshdSocketAddress;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.core.io.Resource;
 import org.springframework.util.Assert;
@@ -91,7 +92,13 @@ public class ResourceKnownHostsServerKeyVerifier implements ServerKeyVerifier {
 						KnownHostEntry.readKnownHostEntries(knownHostsResource.getInputStream(), true);
 				List<KnownHostsServerKeyVerifier.HostEntryPair> keys = new ArrayList<>(entries.size());
 				for (KnownHostEntry entry : entries) {
-					keys.add(new KnownHostsServerKeyVerifier.HostEntryPair(entry, resolveHostKey(entry)));
+					PublicKey key = resolveHostKey(entry);
+					if (key != null) {
+						keys.add(new KnownHostsServerKeyVerifier.HostEntryPair(entry, key));
+					}
+					else if (logger.isDebugEnabled()) {
+						logger.debug("Skipping known host entry with unsupported key: " + entry);
+					}
 				}
 				return keys;
 			}
@@ -102,7 +109,7 @@ public class ResourceKnownHostsServerKeyVerifier implements ServerKeyVerifier {
 		};
 	}
 
-	private static PublicKey resolveHostKey(KnownHostEntry entry) throws IOException, GeneralSecurityException {
+	private static @Nullable PublicKey resolveHostKey(KnownHostEntry entry) throws IOException, GeneralSecurityException {
 		AuthorizedKeyEntry authEntry = entry.getKeyEntry();
 		Assert.notNull(authEntry, () -> "No key extracted from " + entry);
 		return authEntry.resolvePublicKey(null, PublicKeyEntryResolver.IGNORING);
