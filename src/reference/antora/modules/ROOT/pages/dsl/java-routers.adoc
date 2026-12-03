@@ -5,7 +5,7 @@ Spring Integration natively provides specialized router types, including:
 
 * `HeaderValueRouter`
 * `PayloadTypeRouter`
-* `ExceptionTypeRouter`
+* `ErrorMessageExceptionTypeRouter`
 * `RecipientListRouter`
 * `XPathRouter`
 
