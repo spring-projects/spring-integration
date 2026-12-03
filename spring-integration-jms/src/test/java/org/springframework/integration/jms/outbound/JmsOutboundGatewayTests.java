@@ -28,6 +28,7 @@ import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.expression.ValueExpression;
 import org.springframework.integration.jms.ActiveMQMultiContextTests;
 import org.springframework.integration.jms.outbound.JmsOutboundGateway.ReplyContainerProperties;
+import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.test.support.TestApplicationContextAware;
 import org.springframework.integration.test.util.TestUtils;
 import org.springframework.integration.util.ErrorHandlingTaskExecutor;
@@ -35,6 +36,7 @@ import org.springframework.jms.JmsException;
 import org.springframework.jms.connection.CachingConnectionFactory;
 import org.springframework.jms.core.JmsTemplate;
 import org.springframework.jms.core.MessageCreator;
+import org.springframework.jms.support.JmsHeaders;
 import org.springframework.messaging.support.GenericMessage;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.ObjectUtils;
@@ -235,6 +237,92 @@ public class JmsOutboundGatewayTests extends ActiveMQMultiContextTests implement
 			connectionFactory2.destroy();
 			exec.shutdownNow();
 		}
+	}
+
+	@Test
+	void passThroughCorrelationIdWithQuoteDoesNotMatchOtherReplies() {
+		String replyQueue = "passThrough.replies.quote.noMatch";
+		JmsTemplate jmsTemplate = passThroughJmsTemplate();
+		sendReply(jmsTemplate, replyQueue, "otherClientReply", "otherClient");
+		QueueChannel output = new QueueChannel();
+		JmsOutboundGateway gateway =
+				passThroughGateway("passThrough.requests.quote.noMatch", replyQueue, output, 1000);
+
+		gateway.handleMessage(MessageBuilder.withPayload("request")
+				.setHeader(JmsHeaders.CORRELATION_ID, "x' OR JMSCorrelationID LIKE '%")
+				.build());
+
+		assertThat(jmsTemplate.receiveSelected(replyQueue, "JMSCorrelationID = 'otherClient'")).isNotNull();
+	}
+
+	@Test
+	void passThroughCorrelationIdWithQuoteReceivesMatchingReply() {
+		String replyQueue = "passThrough.replies.quote.match";
+		JmsTemplate jmsTemplate = passThroughJmsTemplate();
+		sendReply(jmsTemplate, replyQueue, "otherClientReply", "otherClient");
+		sendReply(jmsTemplate, replyQueue, "matchingReply", "order-O'Brien-1");
+		QueueChannel output = new QueueChannel();
+		JmsOutboundGateway gateway =
+				passThroughGateway("passThrough.requests.quote.match", replyQueue, output, 10000);
+
+		gateway.handleMessage(MessageBuilder.withPayload("request")
+				.setHeader(JmsHeaders.CORRELATION_ID, "order-O'Brien-1")
+				.build());
+
+		assertThat(output.receive(0))
+				.isNotNull()
+				.extracting(org.springframework.messaging.Message::getPayload)
+				.isEqualTo("matchingReply");
+		assertThat(jmsTemplate.receiveSelected(replyQueue, "JMSCorrelationID = 'otherClient'")).isNotNull();
+	}
+
+	@Test
+	void passThroughCorrelationIdWithoutQuoteReceivesMatchingReply() {
+		String replyQueue = "passThrough.replies.plain.match";
+		JmsTemplate jmsTemplate = passThroughJmsTemplate();
+		sendReply(jmsTemplate, replyQueue, "plainReply", "order-1");
+		QueueChannel output = new QueueChannel();
+		JmsOutboundGateway gateway =
+				passThroughGateway("passThrough.requests.plain.match", replyQueue, output, 10000);
+
+		gateway.handleMessage(MessageBuilder.withPayload("request")
+				.setHeader(JmsHeaders.CORRELATION_ID, "order-1")
+				.build());
+
+		assertThat(output.receive(0))
+				.isNotNull()
+				.extracting(org.springframework.messaging.Message::getPayload)
+				.isEqualTo("plainReply");
+	}
+
+	private static JmsTemplate passThroughJmsTemplate() {
+		JmsTemplate jmsTemplate = new JmsTemplate(connectionFactory);
+		jmsTemplate.setReceiveTimeout(1000);
+		return jmsTemplate;
+	}
+
+	private static void sendReply(JmsTemplate jmsTemplate, String replyQueue, String body, String correlationId) {
+		jmsTemplate.send(replyQueue, session -> {
+			TextMessage reply = session.createTextMessage(body);
+			reply.setJMSCorrelationID(correlationId);
+			return reply;
+		});
+	}
+
+	private static JmsOutboundGateway passThroughGateway(String requestQueue, String replyQueue,
+			QueueChannel output, long receiveTimeout) {
+
+		JmsOutboundGateway gateway = new JmsOutboundGateway();
+		gateway.setConnectionFactory(connectionFactory);
+		gateway.setRequestDestinationName(requestQueue);
+		gateway.setReplyDestinationName(replyQueue);
+		gateway.setCorrelationKey("JMSCorrelationID*");
+		gateway.setReceiveTimeout(receiveTimeout);
+		gateway.setRequiresReply(false);
+		gateway.setOutputChannel(output);
+		gateway.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		gateway.afterPropertiesSet();
+		return gateway;
 	}
 
 }
