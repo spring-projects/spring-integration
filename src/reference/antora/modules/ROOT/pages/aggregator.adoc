@@ -215,7 +215,7 @@ You can release partial sequences by using a `MessageGroupStoreReaper` together 
 
 Starting with version 6.5, the correlation handler can also be configured with a `discardIndividuallyOnExpiry` option to discard the whole group as a single message.
 Essentially, the payload of this message is a list of messages from the expired group.
-Works only if `sendPartialResultOnExpiry` is set to `false` (default) and `dicardChannel` is provided.
+Works only if `sendPartialResultOnExpiry` is set to `false` (default) and `discardChannel` is provided.
 
 IMPORTANT: To facilitate discarding of late-arriving messages, the aggregator must maintain the state about the group after it has been released.
 This can eventually cause out-of-memory conditions.

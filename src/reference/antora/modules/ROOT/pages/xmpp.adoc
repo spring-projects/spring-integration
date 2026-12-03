@@ -165,7 +165,7 @@ The `outbound-channel-adapter` element provides configuration support for the XM
 						xmpp-connection="testConnection"/>
 ----
 
-The adapter expects its input to be (at a minimum) a payload of type `java.lang.String` and a header value for `XmppHeaders.CHAT_TO` that specifies to which user the message should be sent.
+The adapter expects its input to be (at a minimum) a payload of type `java.lang.String` and a header value for `XmppHeaders.TO` that specifies to which user the message should be sent.
 To create a message, you can use Java code similar to the following:
 
 [source,java]
