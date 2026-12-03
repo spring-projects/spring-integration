@@ -605,9 +605,15 @@ The responding system is expected to return the inbound `myCorrelationHeader` in
 The gateway uses the value in the `jms_correlationId` header (if present) from the request message and inserts it in the `JMSCorrelationID` header.
 The message selector is:
 +
-`messageSelector = "JMSCorrelationID = '" + headers['jms_correlationId'] + "'"`
+`messageSelector = "JMSCorrelationID = '" + headers['jms_correlationId'].replace("'", "''") + "'"`
++
+Single quotes in the value are escaped, so the whole value is matched as a literal.
 +
 The user must ensure this value is unique.
++
+NOTE: The `jms_correlationId` header is sensitive in this mode.
+The gateway uses its value in the message selector for the reply consumer, so the value determines which message on a shared reply destination is received as the reply.
+If the value can come from an untrusted source, validate or filter it before it reaches the gateway; see xref:security.adoc#sensitive-metadata[Sensitive Metadata].
 +
 If the header does not exist, the gateway behaves as in `3`.
 +
@@ -724,6 +730,7 @@ Starting with version 4.0.1, this attribute also supports the value `JMSCorrelat
 Note, the `JMSCorrelationID*` key is not allowed when you use a `<reply-container/>`, because the container needs to set up a message selector during initialization.
 +
 IMPORTANT: You should understand that the gateway has no way to ensure uniqueness, and unexpected side effects can occur if the provided correlation ID is not unique.
+If the value can come from an untrusted source, validate or filter it before it reaches the gateway; see xref:security.adoc#sensitive-metadata[Sensitive Metadata].
 <3> A boolean value indicating whether the delivery mode should be `DeliveryMode.PERSISTENT` (`true`) or `DeliveryMode.NON_PERSISTENT` (`false`).
 This setting takes effect only if `explicit-qos-enabled` is `true`.
 <4> A `DestinationResolver`.
