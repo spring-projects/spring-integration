@@ -479,6 +479,7 @@ public class TcpNioConnectionTests implements TestApplicationContextAware {
 		TcpNioConnection inboundConnection = new TcpNioConnection(inChannel, true, false, nullPublisher, null);
 		inboundConnection.setDeserializer(new MapJsonSerializer());
 		MapMessageConverter inConverter = new MapMessageConverter();
+		inConverter.setHeaderNames("transferred");
 		MessageConvertingTcpMessageMapper inMapper = new MessageConvertingTcpMessageMapper(inConverter);
 		inboundConnection.setMapper(inMapper);
 		final ByteArrayOutputStream written = new ByteArrayOutputStream();
@@ -502,14 +503,14 @@ public class TcpNioConnectionTests implements TestApplicationContextAware {
 		}).when(outChannel).write(any(ByteBuffer.class));
 
 		MapMessageConverter outConverter = new MapMessageConverter();
-		outConverter.setHeaderNames("bar");
+		outConverter.setHeaderNames("transferred");
 		MessageConvertingTcpMessageMapper outMapper = new MessageConvertingTcpMessageMapper(outConverter);
 		outboundConnection.setMapper(outMapper);
 		outboundConnection.setSerializer(new MapJsonSerializer());
 
 		Message<String> message =
-				MessageBuilder.withPayload("foo")
-						.setHeader("bar", "baz")
+				MessageBuilder.withPayload("payload")
+						.setHeader("transferred", "transferredValue")
 						.build();
 		outboundConnection.send(message);
 
@@ -523,8 +524,8 @@ public class TcpNioConnectionTests implements TestApplicationContextAware {
 		inboundConnection.readPacket();
 		assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
 		assertThat(inboundMessage.get()).isNotNull();
-		assertThat(inboundMessage.get().getPayload()).isEqualTo("foo");
-		assertThat(inboundMessage.get().getHeaders().get("bar")).isEqualTo("baz");
+		assertThat(inboundMessage.get().getPayload()).isEqualTo("payload");
+		assertThat(inboundMessage.get().getHeaders().get("transferred")).isEqualTo("transferredValue");
 	}
 
 	@Test
