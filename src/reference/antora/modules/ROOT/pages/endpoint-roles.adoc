@@ -55,7 +55,7 @@ The following example shows how to configure endpoint roles by using the `SmartL
 @Autowired
 private SmartLifecycleRoleController roleController;
 ...
-    this.roleController.addSmartLifeCycleToRole("cluster", someEndpoint);
+    this.roleController.addLifecycleToRole("cluster", someEndpoint);
 ...
 ----
 

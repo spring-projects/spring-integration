@@ -255,7 +255,7 @@ To configure that scenario, you can extend one message store bean from the other
 ----
 [[abstract-configurable-mongodb-message-store-with-auto-index-creation-disable]]
 === Using AbstractConfigurableMongoDbMessageStore with auto index creation disable
-Starting with version 6.0.8, the `AbstractConfigurableMongoDbMessageStore` implements a `setCreateIndex(boolean)` which can be used to disable or enable (default) the auto index creation.
+Starting with version 6.0.8, the `AbstractConfigurableMongoDbMessageStore` implements a `setCreateIndexes(boolean)` which can be used to disable or enable (default) the auto index creation.
 The following example shows how to declare a bean and disable the auto index creation:
 
 [source, java]
@@ -264,7 +264,7 @@ The following example shows how to declare a bean and disable the auto index cre
 public AbstractConfigurableMongoDbMessageStore mongoDbChannelMessageStore(MongoDatabaseFactory databaseFactory)
 {
     AbstractConfigurableMongoDbMessageStore mongoDbChannelMessageStore = new MongoDbChannelMessageStore(databaseFactory);
-    mongoDbChannelMessageStore.setCreateIndex(false);
+    mongoDbChannelMessageStore.setCreateIndexes(false);
 
     return mongoDbChannelMessageStore;
 }

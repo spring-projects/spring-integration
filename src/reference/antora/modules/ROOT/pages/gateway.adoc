@@ -595,7 +595,7 @@ public interface ExecGateway {
 ----
 
 If you wish to return a different `Future` implementation, you can provide a custom executor or disable the executor altogether and return the `Future` in the reply message payload from the downstream flow.
-To disable the executor, set it to `null` in the `GatewayProxyFactoryBean` (by using `setAsyncTaskExecutor(null)`).
+To disable the executor, set it to `null` in the `GatewayProxyFactoryBean` (by using `setAsyncExecutor(null)`).
 When configuring the gateway with XML, use `async-executor=""`.
 When configuring by using the `@MessagingGateway` annotation, use code similar to the following:
 
