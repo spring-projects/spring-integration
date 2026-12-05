@@ -294,13 +294,13 @@ public class JpaJavaApplication {
     @Bean
     public JpaExecutor jpaExecutor() {
         JpaExecutor executor = new JpaExecutor(this.entityManagerFactory);
-        jpaExecutor.setEntityClass(StudentDomain.class);
-        jpaExecutor.setPersistMode(PersistMode.PERSIST);
+        executor.setEntityClass(StudentDomain.class);
+        executor.setPersistMode(PersistMode.PERSIST);
         return executor;
     }
 
     @Bean
-    @ServiceActivator(channel = "jpaPersistChannel")
+    @ServiceActivator(inputChannel = "jpaPersistChannel")
     public MessageHandler jpaOutbound() {
         JpaOutboundGateway adapter = new JpaOutboundGateway(jpaExecutor());
         adapter.setProducesReply(false);

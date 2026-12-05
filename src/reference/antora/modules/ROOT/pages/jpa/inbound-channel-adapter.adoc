@@ -136,7 +136,7 @@ public class JpaJavaApplication {
     @Bean
     public JpaExecutor jpaExecutor() {
         JpaExecutor executor = new JpaExecutor(this.entityManagerFactory);
-        jpaExecutor.setJpaQuery("from Student");
+        executor.setJpaQuery("from Student");
         return executor;
     }
 
