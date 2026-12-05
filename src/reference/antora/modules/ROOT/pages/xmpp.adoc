@@ -171,7 +171,7 @@ To create a message, you can use Java code similar to the following:
 [source,java]
 ----
 Message<String> xmppOutboundMsg = MessageBuilder.withPayload("Hello, XMPP!" )
-						.setHeader(XmppHeaders.CHAT_TO, "userhandle")
+						.setHeader(XmppHeaders.TO, "userhandle")
 						.build();
 ----
 
