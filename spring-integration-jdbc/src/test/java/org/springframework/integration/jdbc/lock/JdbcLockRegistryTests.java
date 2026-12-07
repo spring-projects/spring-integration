@@ -49,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
  * @author Unseok Kim
  * @author Eddie Cho
  * @author Glenn Renfro
+ * @author Seunghyeon An
  *
  * @since 4.3
  */

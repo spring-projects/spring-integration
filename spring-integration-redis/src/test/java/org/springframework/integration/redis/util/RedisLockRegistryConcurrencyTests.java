@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
  * Offline concurrency tests for the local Redis lock cache.
  *
  * @author Li Yifan
+ * @author Seunghyeon An
  *
  * @since 7.0.8
  */

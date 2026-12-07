@@ -39,6 +39,7 @@ import static org.mockito.Mockito.when;
  * @author Glenn Renfro
  * @author Jiwoo Lee
  * @author Li Yifan
+ * @author Seunghyeon An
  *
  * @since 5.2.11
  */
