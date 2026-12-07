@@ -236,8 +236,9 @@ public class PollingLifecycleTests {
 	}
 
 	@Test
-	public void unboundedPollIsStoppedForNeverEndingSource() {
+	public void unboundedPollIsStoppedForNeverEndingSource() throws InterruptedException {
 		AtomicInteger receiveCount = new AtomicInteger();
+		CountDownLatch pollExited = new CountDownLatch(1);
 		SourcePollingChannelAdapter adapter = new SourcePollingChannelAdapter();
 		adapter.setSource(() -> {
 			receiveCount.incrementAndGet();
@@ -246,6 +247,11 @@ public class PollingLifecycleTests {
 		adapter.setOutputChannel(new NullChannel());
 		adapter.setMaxMessagesPerPoll(-1);
 		adapter.setTrigger(new PeriodicTrigger(Duration.ofSeconds(10)));
+		// The poll loop runs within this executor, so the latch is released when the loop exits
+		adapter.setTaskExecutor(pollLoop -> {
+			pollLoop.run();
+			pollExited.countDown();
+		});
 		adapter.setTaskScheduler(this.taskScheduler);
 		adapter.setBeanFactory(mock(BeanFactory.class));
 		adapter.afterPropertiesSet();
@@ -255,11 +261,7 @@ public class PollingLifecycleTests {
 
 		adapter.stop();
 
-		int receivedOnStop = receiveCount.get();
-		// At most one in-flight receive may complete after the stop
-		await().during(Duration.ofMillis(200))
-				.atMost(Duration.ofSeconds(1))
-				.untilAsserted(() -> assertThat(receiveCount.get()).isLessThanOrEqualTo(receivedOnStop + 1));
+		assertThat(pollExited.await(10, TimeUnit.SECONDS)).isTrue();
 	}
 
 }
