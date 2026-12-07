@@ -62,6 +62,7 @@ import static org.mockito.Mockito.mock;
  * @author Eddie Cho
  * @author Youbin Wu
  * @author Yingzi Zhang
+ * @author Peter Isberg
  *
  * @since 4.0
  *
