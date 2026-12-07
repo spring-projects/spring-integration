@@ -718,6 +718,41 @@ class JdbcLockRegistryTests {
 	}
 
 	@Test
+	void evictedLockCannotBeAcquiredAfterSameKeyIsReobtained() {
+		DistributedLock evictedLock = this.registry.obtain("invoice-7");
+		this.registry.expireUnusedOlderThan(0);
+		DistributedLock freshLock = this.registry.obtain("invoice-7");
+		assertThat(freshLock).isNotSameAs(evictedLock);
+
+		DefaultLockRepository otherClient = new DefaultLockRepository(this.dataSource);
+		otherClient.setApplicationContext(this.context);
+		otherClient.afterPropertiesSet();
+		otherClient.afterSingletonsInstantiated();
+
+		try (otherClient) {
+			JdbcLockRegistry otherRegistry = new JdbcLockRegistry(otherClient);
+			freshLock.lock();
+			try {
+				assertThatExceptionOfType(CannotAcquireLockException.class)
+						.isThrownBy(evictedLock::lock)
+						.havingCause()
+						.isInstanceOf(IllegalStateException.class)
+						.withMessageStartingWith(
+								"The lock 'invoice-7' was evicted from the exhausted cache due to its unused period for");
+
+				assertThat(otherRegistry.obtain("invoice-7").tryLock()).isFalse();
+			}
+			finally {
+				freshLock.unlock();
+			}
+
+			DistributedLock otherLock = otherRegistry.obtain("invoice-7");
+			assertThat(otherLock.tryLock()).isTrue();
+			otherLock.unlock();
+		}
+	}
+
+	@Test
 	void shrinkingCacheCapacityEvictsUnusedEntries() {
 		DefaultLockRepository client = new DefaultLockRepository(dataSource);
 		client.setApplicationContext(this.context);

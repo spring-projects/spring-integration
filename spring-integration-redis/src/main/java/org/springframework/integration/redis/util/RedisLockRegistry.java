@@ -593,7 +593,7 @@ public final class RedisLockRegistry
 		private boolean tryRedisLock(long time, long expireAfter) throws ExecutionException, InterruptedException {
 			RedisLockRegistry.this.lock.lock();
 			try {
-				if (!RedisLockRegistry.this.locks.containsKey(this.key)) {
+				if (RedisLockRegistry.this.locks.get(this.key) != this) {
 					throw new IllegalStateException("The lock '" + this.key + "' was evicted from the exhausted cache. " +
 							"Obtain a fresh one from " + RedisLockRegistry.this);
 				}

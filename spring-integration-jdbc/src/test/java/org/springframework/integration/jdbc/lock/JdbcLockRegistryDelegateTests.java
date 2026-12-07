@@ -96,6 +96,31 @@ class JdbcLockRegistryDelegateTests {
 	}
 
 	@Test
+	void evictedLockIsRejectedAfterSameKeyIsReobtained() {
+		DistributedLock evictedLock = this.registry.obtain("order");
+		this.registry.expireUnusedOlderThan(0);
+		DistributedLock freshLock = this.registry.obtain("order");
+		assertThat(freshLock).isNotSameAs(evictedLock);
+		assertThatThrownBy(evictedLock::tryLock)
+				.isInstanceOf(CannotAcquireLockException.class)
+				.hasCauseInstanceOf(IllegalStateException.class)
+				.rootCause().hasMessageStartingWith("The lock 'order' was evicted from the exhausted cache");
+		verify(this.repository, never()).acquire(anyString(), any());
+		assertThat(TestUtils.<ReentrantLock>getPropertyValue(this.registry, "lock").isLocked()).isFalse();
+		assertThat(TestUtils.<ReentrantLock>getPropertyValue(evictedLock, "delegate").isLocked()).isFalse();
+
+		when(this.repository.delete(anyString())).thenReturn(true);
+		assertThat(freshLock.tryLock()).isTrue();
+		try {
+			assertThat(TestUtils.<ReentrantLock>getPropertyValue(freshLock, "delegate").isLocked()).isTrue();
+		}
+		finally {
+			freshLock.unlock();
+		}
+		assertThat(TestUtils.<ReentrantLock>getPropertyValue(freshLock, "delegate").isLocked()).isFalse();
+	}
+
+	@Test
 	void testLockRestoresInterruptedStatus() {
 		final AtomicInteger attempts = new AtomicInteger();
 		when(repository.acquire(anyString(), any())).thenAnswer(invocation -> attempts.incrementAndGet() > 1);
