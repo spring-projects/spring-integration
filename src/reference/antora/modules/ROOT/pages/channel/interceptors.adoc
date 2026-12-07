@@ -63,7 +63,7 @@ Previously, interceptors were not applied when beans were created after the appl
 
 Also, starting with version 5.1, `ChannelInterceptor.postReceive()` is no longer called when no message is received; it is no longer necessary to check for a `null` `Message<?>`.
 Previously, the method was called.
-If you have an interceptor that relies on the previous behavior, implement `afterReceiveCompleted()` instead, since that method is invoked, regardless of whether a message is received or not.
+If you have an interceptor that relies on the previous behavior, implement `afterReceiveCompletion()` instead, since that method is invoked, regardless of whether a message is received or not.
 
 NOTE: Starting with version 5.2, the `ChannelInterceptorAware` is deprecated in favor of `InterceptableChannel` from the Spring Messaging module, which it extends now for backward compatibility.
 

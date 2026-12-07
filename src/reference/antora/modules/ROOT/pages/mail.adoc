@@ -917,7 +917,7 @@ See xref:mail.adoc#imap-seen[Marking IMAP Messages When `Recent` Is Not Supporte
 =====
 Starting with version 4.1.1, the IMAP mail receiver uses the `mail.imap.peek` or `mail.imaps.peek` JavaMail property, if specified.
 Previously, the receiver ignored the property and always set the `PEEK` flag.
-Explicitly setting this property to `false`, the message is marked as `\Seen` regardless of the setting of `shouldMarkMessagesRead`.
+Explicitly setting this property to `false`, the message is marked as `\Seen` regardless of the setting of `shouldMarkMessagesAsRead`.
 If not specified, the previous behavior is retained (peek is `true`).
 =====
 
@@ -976,7 +976,7 @@ If `shouldMarkMessagesAsRead` is true, the IMAP adapters set the `\Seen` flag.
 
 In addition, when an email server does not support the `\Recent` flag, the IMAP adapters mark messages with a user flag (by default, `spring-integration-mail-adapter`), as long as the server supports user flags.
 If not, `Flag.FLAGGED` is set to `true`.
-These flags are applied regardless of the `shouldMarkMessagesRead` setting.
+These flags are applied regardless of the `shouldMarkMessagesAsRead` setting.
 However, starting with version 6.4, the `\Flagged` can be disabled, too.
 The `AbstractMailReceiver` exposes a `setFlaggedAsFallback(boolean flaggedAsFallback)` option to skip setting `\Flagged`.
 In some scenarios such a flag on the message in mailbox is not desirable, regardless `\Recent` or a user flag is not supported as well.
