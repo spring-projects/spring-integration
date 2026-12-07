@@ -79,6 +79,7 @@ import static org.mockito.Mockito.mock;
  * @author Jiandong Ma
  * @author Yordan Tsintsov
  * @author Yingzi Zhang
+ * @author Peter Isberg
  *
  * @since 4.0
  *
@@ -247,6 +248,75 @@ class RedisLockRegistryTests implements RedisContainerTest {
 		await().ignoreException(IllegalArgumentException.class)
 				.until(() -> TestUtils.<Map<String, ?>>getPropertyValue(registry, "unlockNotifyMessageListener.notifyMap")
 						.containsKey(lockKey));
+	}
+
+	@Test
+	void testTryLockInterruptedWhileWaitingThrowsInterruptedException() throws Exception {
+		RedisLockRegistry otherRegistry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		otherRegistry.setRedisLockType(testRedisLockType);
+		RedisLockRegistry registry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registry.setRedisLockType(testRedisLockType);
+		// Long enough that the interrupt reaches a spin lock waiter in its sleep between attempts, not in a Redis call
+		registry.setIdleBetweenTries(Duration.ofSeconds(10));
+		Lock otherLock = otherRegistry.obtain("interruptedTryLock");
+		otherLock.lock();
+		ExecutorService executorService = Executors.newSingleThreadExecutor();
+		try {
+			Lock lock = registry.obtain("interruptedTryLock");
+			AtomicReference<Thread> waiter = new AtomicReference<>();
+			Future<Boolean> interruptedAfterTryLock = executorService.submit(() -> {
+				waiter.set(Thread.currentThread());
+				assertThatExceptionOfType(InterruptedException.class)
+						.isThrownBy(() -> lock.tryLock(30, TimeUnit.SECONDS));
+				return Thread.currentThread().isInterrupted();
+			});
+			await().until(() -> isWaitingBetweenAttempts(waiter.get()));
+			waiter.get().interrupt();
+
+			// The interrupted status is restored, as lockInterruptibly() does
+			assertThat(interruptedAfterTryLock.get(10, TimeUnit.SECONDS)).isTrue();
+
+			otherLock.unlock();
+			// Would time out if the interrupted waiter had kept the local lock
+			assertThat(lock.tryLock(10, TimeUnit.SECONDS)).isTrue();
+			lock.unlock();
+		}
+		finally {
+			executorService.shutdownNow();
+			otherRegistry.destroy();
+			registry.destroy();
+		}
+	}
+
+	/**
+	 * Tell whether the thread waits between attempts in a {@link RedisLockRegistry} lock's own code: the
+	 * {@link Thread#sleep} of a spin lock or the wait for an unlock message of a pub-sub lock. An interrupt
+	 * delivered there surfaces as an {@link InterruptedException} in the lock itself, while one delivered
+	 * during a Redis command is reported by the driver as a runtime exception.
+	 */
+	private static boolean isWaitingBetweenAttempts(Thread thread) {
+		if (thread == null) {
+			return false;
+		}
+		StackTraceElement[] stack = thread.getStackTrace();
+		int caller = 0;
+		while (caller < stack.length && isJdkFrame(stack[caller])) {
+			caller++;
+		}
+		if (caller == 0 || caller == stack.length
+				|| !stack[caller].getClassName().startsWith(RedisLockRegistry.class.getName() + "$")) {
+
+			return false;
+		}
+		StackTraceElement waitFrame = stack[caller - 1];
+		String waitClass = waitFrame.getClassName();
+		String waitMethod = waitFrame.getMethodName();
+		return (waitClass.equals(Thread.class.getName()) && waitMethod.equals("sleep"))
+				|| (waitClass.equals(CompletableFuture.class.getName()) && waitMethod.equals("get"));
+	}
+
+	private static boolean isJdkFrame(StackTraceElement frame) {
+		return frame.getClassName().startsWith("java.") || frame.getClassName().startsWith("jdk.");
 	}
 
 	@Test
