@@ -59,6 +59,7 @@ import org.springframework.util.Assert;
  * @author Eddie Cho
  * @author Jiwoo Lee
  * @author Li Yifan
+ * @author Seunghyeon An
  *
  * @since 4.3
  */
@@ -356,7 +357,7 @@ public class JdbcLockRegistry implements ExpirableLockRegistry<DistributedLock>,
 		private boolean doLock(Duration ttl) {
 			JdbcLockRegistry.this.lock.lock();
 			try {
-				if (!JdbcLockRegistry.this.locks.containsKey(this.key)) {
+				if (JdbcLockRegistry.this.locks.get(this.key) != this) {
 					throw new IllegalStateException("The lock '" + this.key + "' was evicted from the exhausted cache " +
 							"due to its unused period for " + (System.currentTimeMillis() - this.lastUsed) +
 							" milliseconds. Obtain a fresh one from " + JdbcLockRegistry.this);
