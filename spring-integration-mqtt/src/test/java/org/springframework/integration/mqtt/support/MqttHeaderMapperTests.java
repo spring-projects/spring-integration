@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @since 7.0.8
  */
+@SuppressWarnings("removal")
 class MqttHeaderMapperTests {
 
 	@Test

@@ -103,6 +103,7 @@ class MongoDbMessageStoreTests extends AbstractMongoDbMessageStoreTests {
 				.hasMessage("trusted failure");
 	}
 
+	@SuppressWarnings("serial")
 	private static class StoreFailureException extends RuntimeException {
 
 		StoreFailureException(String message) {
