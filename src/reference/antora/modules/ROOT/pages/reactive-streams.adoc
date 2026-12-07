@@ -394,5 +394,5 @@ To restore the context from a `Message` on the other `Flux` or `Mono` compositio
 ----
 Mono.just(message)
         .handle((messageToHandle, sink) -> ...)
-        .contextWrite(StaticMessageHeaderAccessor.getReactorContext(message)));
+        .contextWrite(StaticMessageHeaderAccessor.getReactorContext(message));
 ----

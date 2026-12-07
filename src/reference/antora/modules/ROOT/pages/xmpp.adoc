@@ -423,7 +423,7 @@ Also, the `GcmPacketExtension` lets the target messaging protocol parse incoming
 [source,java]
 ----
 GcmPacketExtension gcmExtension = (GcmPacketExtension) xmppMessage.getExtension(GcmPacketExtension.NAMESPACE);
-String message = gcmExtension.getJson());
+String message = gcmExtension.getJson();
 ----
 
 [source,java]

@@ -49,7 +49,7 @@ public R2dbcMessageSource r2dbcMessageSourceSelectMany() {
     r2dbcMessageSource.setPayloadType(Person.class);
     r2dbcMessageSource.setUpdateSql("UPDATE Person SET name='SomeOtherName' WHERE id = :id");
     r2dbcMessageSource.setBindFunction(
-				(DatabaseClient.GenericExecuteSpec bindSpec, Person o) -> bindSpec.bind("id", o.getId()));}
+				(DatabaseClient.GenericExecuteSpec bindSpec, Person o) -> bindSpec.bind("id", o.getId()));
     return r2dbcMessageSource;
 }
 ----
