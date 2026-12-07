@@ -110,8 +110,10 @@ class RedisLockRegistryConcurrencyTests {
 					.hasCauseInstanceOf(IllegalStateException.class)
 					.rootCause().hasMessageStartingWith("The lock 'order' was evicted from the exhausted cache.");
 			verify(connectionFactory, never()).getConnection();
-			assertThat(TestUtils.<ReentrantLock>getPropertyValue(registry, "lock").isLocked()).isFalse();
-			assertThat(TestUtils.<ReentrantLock>getPropertyValue(evictedLock, "localLock").isLocked()).isFalse();
+			assertThat(TestUtils.getPropertyValue(registry, "lock", ReentrantLock.class).isLocked())
+					.isFalse();
+			assertThat(TestUtils.getPropertyValue(evictedLock, "localLock", ReentrantLock.class).isLocked())
+					.isFalse();
 		}
 		finally {
 			registry.destroy();

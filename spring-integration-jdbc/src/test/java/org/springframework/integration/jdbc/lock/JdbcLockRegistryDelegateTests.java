@@ -106,18 +106,22 @@ class JdbcLockRegistryDelegateTests {
 				.hasCauseInstanceOf(IllegalStateException.class)
 				.rootCause().hasMessageStartingWith("The lock 'order' was evicted from the exhausted cache");
 		verify(this.repository, never()).acquire(anyString(), any());
-		assertThat(TestUtils.<ReentrantLock>getPropertyValue(this.registry, "lock").isLocked()).isFalse();
-		assertThat(TestUtils.<ReentrantLock>getPropertyValue(evictedLock, "delegate").isLocked()).isFalse();
+		assertThat(TestUtils.getPropertyValue(this.registry, "lock", ReentrantLock.class).isLocked())
+				.isFalse();
+		assertThat(TestUtils.getPropertyValue(evictedLock, "delegate", ReentrantLock.class).isLocked())
+				.isFalse();
 
 		when(this.repository.delete(anyString())).thenReturn(true);
 		assertThat(freshLock.tryLock()).isTrue();
 		try {
-			assertThat(TestUtils.<ReentrantLock>getPropertyValue(freshLock, "delegate").isLocked()).isTrue();
+			assertThat(TestUtils.getPropertyValue(freshLock, "delegate", ReentrantLock.class).isLocked())
+					.isTrue();
 		}
 		finally {
 			freshLock.unlock();
 		}
-		assertThat(TestUtils.<ReentrantLock>getPropertyValue(freshLock, "delegate").isLocked()).isFalse();
+		assertThat(TestUtils.getPropertyValue(freshLock, "delegate", ReentrantLock.class).isLocked())
+				.isFalse();
 	}
 
 	@Test
