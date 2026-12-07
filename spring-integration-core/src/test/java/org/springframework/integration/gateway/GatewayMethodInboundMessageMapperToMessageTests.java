@@ -6,9 +6,15 @@
 package org.springframework.integration.gateway;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +25,6 @@ import org.springframework.integration.expression.FunctionExpression;
 import org.springframework.integration.mapping.MessageMappingException;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.test.support.TestApplicationContextAware;
-import org.springframework.integration.test.util.TestUtils;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Headers;
@@ -287,15 +292,39 @@ public class GatewayMethodInboundMessageMapperToMessageTests implements TestAppl
 	}
 
 	@Test
-	void parameterPayloadExpressionCacheIsConcurrent() throws Exception {
+	void concurrentFirstToMessageWithPayloadExpression() throws Exception {
 		Method method = TestService.class.getMethod("sendPayloadExpression", String.class);
-		GatewayMethodInboundMessageMapper mapper = new GatewayMethodInboundMessageMapper(method);
-		mapper.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		int threads = 8;
+		ExecutorService executor = Executors.newFixedThreadPool(threads);
+		try {
+			// Each new mapper is another chance to race on the first parse of the method's single expression
+			for (int round = 0; round < 100; round++) {
+				GatewayMethodInboundMessageMapper mapper = new GatewayMethodInboundMessageMapper(method);
+				mapper.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+				CountDownLatch ready = new CountDownLatch(threads);
+				CountDownLatch start = new CountDownLatch(1);
+				List<Future<Message<?>>> results = new ArrayList<>();
+				for (int i = 0; i < threads; i++) {
+					String payload = "payload" + i;
+					results.add(executor.submit(() -> {
+						ready.countDown();
+						start.await();
+						return mapper.toMessage(new Object[] {payload});
+					}));
+				}
 
-		assertThat(mapper.toMessage(new Object[] {"payload"}, null))
-				.extracting(Message::getPayload).isEqualTo("PAYLOAD");
-		assertThat(TestUtils.<Object>getPropertyValue(mapper, "parameterPayloadExpressions"))
-				.isInstanceOf(ConcurrentMap.class);
+				assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+				start.countDown();
+
+				for (int i = 0; i < threads; i++) {
+					assertThat(results.get(i).get(10, TimeUnit.SECONDS))
+							.extracting(Message::getPayload).isEqualTo("PAYLOAD" + i);
+				}
+			}
+		}
+		finally {
+			executor.shutdownNow();
+		}
 	}
 
 	private interface TestService {
