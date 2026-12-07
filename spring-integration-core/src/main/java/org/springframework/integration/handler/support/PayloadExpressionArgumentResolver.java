@@ -5,8 +5,8 @@
 
 package org.springframework.integration.handler.support;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +24,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Artem Bilan
  * @author Gary Russell
+ * @author WooSeung Kim
  *
  * @since 5.0
  *
@@ -32,7 +33,7 @@ import org.springframework.util.StringUtils;
 public class PayloadExpressionArgumentResolver extends AbstractExpressionEvaluator
 		implements HandlerMethodArgumentResolver {
 
-	private final Map<MethodParameter, Expression> expressionCache = new HashMap<>();
+	private final Map<MethodParameter, Expression> expressionCache = new ConcurrentHashMap<>();
 
 	@Override
 	public boolean supportsParameter(MethodParameter parameter) {
