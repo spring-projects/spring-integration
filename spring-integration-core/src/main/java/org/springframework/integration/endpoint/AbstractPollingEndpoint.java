@@ -338,7 +338,11 @@ public abstract class AbstractPollingEndpoint extends AbstractEndpoint implement
 		return () ->
 				this.taskExecutor.execute(() -> {
 					int count = 0;
-					while (this.initialized && (this.maxMessagesPerPoll <= 0 || count < this.maxMessagesPerPoll)) {
+					// The 'isActive()' check stops an unbounded poll ('maxMessagesPerPoll < 0')
+					// for a source which never returns null, when the endpoint is stopped.
+					while (this.initialized && isActive()
+							&& (this.maxMessagesPerPoll <= 0 || count < this.maxMessagesPerPoll)) {
+
 						if (this.maxMessagesPerPoll == 0) {
 							logger.info("Polling disabled while 'maxMessagesPerPoll == 0'");
 							break;
