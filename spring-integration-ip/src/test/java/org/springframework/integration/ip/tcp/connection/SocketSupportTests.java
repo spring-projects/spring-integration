@@ -724,21 +724,25 @@ public class SocketSupportTests implements TestApplicationContextAware {
 	}
 
 	@Test
-	void createSslEngineWithoutRemoteAddressStillVerifiesHost() throws Exception {
+	void nioClientConnectionWithoutRemoteAddressStillVerifiesHost() throws Exception {
 		DefaultTcpNioSSLConnectionSupport support = testNioSslConnectionSupport(true);
-		SocketChannel channel = mock(SocketChannel.class);
+		SocketChannel channel = mock();
+		when(channel.socket()).thenReturn(mock());
 		when(channel.getRemoteAddress()).thenThrow(new IOException("not connected"));
-		SSLEngine sslEngine = support.createSslEngine(channel, false);
+		TcpNioConnection connection = support.createNewConnection(channel, false, false, null, null);
+		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
 		assertThat(sslEngine.getPeerHost()).isNull();
 		assertThat(sslEngine.getSSLParameters().getEndpointIdentificationAlgorithm()).isEqualTo("HTTPS");
 	}
 
 	@Test
-	void createSslEngineForServerHasNoPeerHostOrEndpointIdentification() throws Exception {
+	void nioServerConnectionHasNoPeerHostOrEndpointIdentification() throws Exception {
 		DefaultTcpNioSSLConnectionSupport support = testNioSslConnectionSupport(true);
-		SocketChannel channel = mock(SocketChannel.class);
+		SocketChannel channel = mock();
+		when(channel.socket()).thenReturn(mock());
 		when(channel.getRemoteAddress()).thenReturn(new InetSocketAddress("localhost", 1234));
-		SSLEngine sslEngine = support.createSslEngine(channel, true);
+		TcpNioConnection connection = support.createNewConnection(channel, true, false, null, null);
+		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
 		assertThat(sslEngine.getPeerHost()).isNull();
 		assertThat(sslEngine.getSSLParameters().getEndpointIdentificationAlgorithm()).isNull();
 	}
@@ -779,7 +783,7 @@ public class SocketSupportTests implements TestApplicationContextAware {
 				new DefaultTcpSSLContextSupport("test.ks", "test.truststore.ks", "secret", "secret"), sslVerifyHost);
 	}
 
-	private TcpNioServerConnectionFactory startNioSslServer(DefaultTcpNioSSLConnectionSupport support,
+	private static TcpNioServerConnectionFactory startNioSslServer(DefaultTcpNioSSLConnectionSupport support,
 			List<Message<?>> messages, CountDownLatch latch) {
 
 		TcpNioServerConnectionFactory server = new TcpNioServerConnectionFactory(0);
@@ -796,7 +800,7 @@ public class SocketSupportTests implements TestApplicationContextAware {
 		return server;
 	}
 
-	private TcpNioClientConnectionFactory startNioSslClient(String host, int port,
+	private static TcpNioClientConnectionFactory startNioSslClient(String host, int port,
 			DefaultTcpNioSSLConnectionSupport support) {
 
 		TcpNioClientConnectionFactory client = new TcpNioClientConnectionFactory(host, port);

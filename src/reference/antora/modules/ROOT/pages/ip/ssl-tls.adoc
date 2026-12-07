@@ -69,7 +69,7 @@ With host verification enabled, the client checks the server certificate's subje
 With NIO, host verification applies to client connections only.
 Server connections authenticate clients through the trust store (for example, by calling `setNeedClientAuth(true)` in `postProcessSSLEngine`).
 
-NOTE: Before versions 7.1.4 and 7.2.1, NIO client connections failed the TLS handshake when host verification was enabled.
+NOTE: Before versions 7.0.9, 7.1.4 and 7.2.1, NIO client connections failed the TLS handshake when host verification was enabled.
 Since those versions, the NIO client `SSLEngine` is created with the configured host and port, which also enables SNI for hostnames.
 
 To disable host verification when using NIO, configure the `DefaultTcpNioSSLConnectionSupport`, for example.

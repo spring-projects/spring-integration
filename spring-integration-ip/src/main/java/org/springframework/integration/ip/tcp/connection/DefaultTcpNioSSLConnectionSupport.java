@@ -96,7 +96,7 @@ public class DefaultTcpNioSSLConnectionSupport extends AbstractTcpConnectionSupp
 	 * @param server true if this is a server connection.
 	 * @return the engine.
 	 */
-	SSLEngine createSslEngine(SocketChannel socketChannel, boolean server) {
+	private SSLEngine createSslEngine(SocketChannel socketChannel, boolean server) {
 		InetSocketAddress remoteAddress = server ? null : remoteAddress(socketChannel);
 		SSLEngine sslEngine = remoteAddress != null
 				? this.sslContext.createSSLEngine(remoteAddress.getHostString(), remoteAddress.getPort())
