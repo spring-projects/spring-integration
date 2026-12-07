@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
  * Offline concurrency tests for the local Redis lock cache.
  *
  * @author Li Yifan
+ * @author Seunghyeon An
  *
  * @since 7.0.8
  */
@@ -86,6 +87,31 @@ class RedisLockRegistryConcurrencyTests {
 					.rootCause().hasMessageStartingWith("The lock 'order' was evicted from the exhausted cache.");
 			verify(connectionFactory, never()).getConnection();
 			assertThat(TestUtils.<ReentrantLock>getPropertyValue(registry, "lock").isLocked()).isFalse();
+		}
+		finally {
+			registry.destroy();
+		}
+	}
+
+	@ParameterizedTest
+	@EnumSource(RedisLockType.class)
+	void evictedLockIsRejectedAfterSameKeyIsReobtained(RedisLockType lockType) {
+		RedisConnectionFactory connectionFactory = mock();
+		RedisLockRegistry registry = new RedisLockRegistry(connectionFactory, "cacheEviction");
+		registry.setRedisLockType(lockType);
+		try {
+			DistributedLock evictedLock = registry.obtain("order");
+			registry.expireUnusedOlderThan(0);
+			DistributedLock freshLock = registry.obtain("order");
+			assertThat(freshLock).isNotSameAs(evictedLock);
+
+			assertThatThrownBy(evictedLock::tryLock)
+					.isInstanceOf(CannotAcquireLockException.class)
+					.hasCauseInstanceOf(IllegalStateException.class)
+					.rootCause().hasMessageStartingWith("The lock 'order' was evicted from the exhausted cache.");
+			verify(connectionFactory, never()).getConnection();
+			assertThat(TestUtils.<ReentrantLock>getPropertyValue(registry, "lock").isLocked()).isFalse();
+			assertThat(TestUtils.<ReentrantLock>getPropertyValue(evictedLock, "localLock").isLocked()).isFalse();
 		}
 		finally {
 			registry.destroy();
