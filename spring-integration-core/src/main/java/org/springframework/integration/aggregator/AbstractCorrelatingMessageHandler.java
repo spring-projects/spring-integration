@@ -654,12 +654,21 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 									 * since it could be changed while we have waited for lock.
 									 */
 									MessageGroup groupNow = this.messageStore.getMessageGroup(correlationKey);
-									boolean removeGroup = groupNow.size() == 0 &&
-											groupNow.getLastModified()
-													<= (System.currentTimeMillis() - this.minimumTimeoutForEmptyGroups);
-									if (removeGroup) {
-										this.logger.debug(() -> "Removing empty group: " + groupId);
-										remove(groupNow);
+									if (groupNow.size() == 0) {
+										long remaining = groupNow.getLastModified() + this.minimumTimeoutForEmptyGroups
+												- System.currentTimeMillis();
+										if (remaining <= 0) {
+											this.logger.debug(() -> "Removing empty group: " + groupId);
+											remove(groupNow);
+										}
+										else {
+											/*
+											 * The task may fire slightly earlier than the wall clock
+											 * or the group may have been modified meanwhile:
+											 * check it again when it is old enough.
+											 */
+											removeEmptyGroupAfterTimeout(correlationKey, groupId, remaining);
+										}
 									}
 								}
 								finally {

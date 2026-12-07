@@ -8,6 +8,7 @@ package org.springframework.integration.aggregator;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -438,6 +439,11 @@ public class AbstractCorrelatingMessageHandlerTests implements TestApplicationCo
 		assertThat(store.getMessageGroupCount()).isEqualTo(2);
 		assertThat(store.getMessageGroup("nonempty").size()).isOne();
 		assertThat(store.getMessageGroup("recent").isComplete()).isTrue();
+
+		// Only the empty, but not yet old enough, "recent" group is checked again later
+		ArgumentCaptor<Instant> rescheduledAt = ArgumentCaptor.captor();
+		verify(scheduler, times(4)).schedule(any(Runnable.class), rescheduledAt.capture());
+		assertThat(rescheduledAt.getValue()).isAfter(Instant.now().plus(23, ChronoUnit.HOURS));
 	}
 
 	@Test
