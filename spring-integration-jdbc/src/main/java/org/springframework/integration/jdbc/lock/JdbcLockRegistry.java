@@ -60,6 +60,7 @@ import org.springframework.util.Assert;
  * @author Jiwoo Lee
  * @author Li Yifan
  * @author Seunghyeon An
+ * @author Peter Isberg
  *
  * @since 4.3
  */
@@ -346,6 +347,11 @@ public class JdbcLockRegistry implements ExpirableLockRegistry<DistributedLock>,
 				}
 				catch (TransientDataAccessException | TransactionTimedOutException | TransactionSystemException ex) {
 					// try again
+				}
+				catch (InterruptedException ex) {
+					this.delegate.unlock();
+					Thread.currentThread().interrupt();
+					throw ex;
 				}
 				catch (Exception ex) {
 					this.delegate.unlock();

@@ -107,6 +107,7 @@ import org.springframework.util.ReflectionUtils;
  * @author Yingzi Zhang
  * @author Li Yifan
  * @author Seunghyeon An
+ * @author Peter Isberg
  *
  * @since 4.0
  *
@@ -583,6 +584,11 @@ public final class RedisLockRegistry
 					this.localLock.unlock();
 				}
 				return acquired;
+			}
+			catch (InterruptedException e) {
+				this.localLock.unlock();
+				Thread.currentThread().interrupt();
+				throw e;
 			}
 			catch (Exception e) {
 				this.localLock.unlock();
