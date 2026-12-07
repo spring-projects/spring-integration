@@ -17,9 +17,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jspecify.annotations.Nullable;
@@ -30,6 +32,7 @@ import org.jspecify.annotations.Nullable;
  * method and an optional basic authentication.
  *
  * @author Sharang Gupta
+ * @author Artem Bilan
  */
 abstract class LocalProxyServer implements AutoCloseable {
 
@@ -217,6 +220,8 @@ abstract class LocalProxyServer implements AutoCloseable {
 
 		private final @Nullable String expectedAuthorization;
 
+		private final AtomicBoolean controlConnection = new AtomicBoolean(true);
+
 		HttpConnectProxyServer(@Nullable String username, @Nullable String password) throws IOException {
 			this.expectedAuthorization = username != null
 					? "Basic " + Base64.getEncoder()
@@ -249,7 +254,21 @@ abstract class LocalProxyServer implements AutoCloseable {
 			int separator = hostAndPort.lastIndexOf(':');
 			Socket target = connectToTarget(hostAndPort.substring(0, separator),
 					Integer.parseInt(hostAndPort.substring(separator + 1)));
-			respond(out, "HTTP/1.1 200 Connection established\r\n\r\n");
+			byte[] established = "HTTP/1.1 200 Connection established\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
+			if (this.controlConnection.compareAndSet(true, false)) {
+				// The FTP server speaks first on the control connection: deliver its greeting together
+				// with the proxy response, as a real proxy may do, to verify that the greeting is not lost.
+				byte[] greeting = new byte[1024];
+				int length = target.getInputStream().read(greeting);
+				byte[] response = Arrays.copyOf(established, established.length + Math.max(length, 0));
+				System.arraycopy(greeting, 0, response, established.length, Math.max(length, 0));
+				out.write(response);
+				out.flush();
+			}
+			else {
+				out.write(established);
+				out.flush();
+			}
 			return target;
 		}
 

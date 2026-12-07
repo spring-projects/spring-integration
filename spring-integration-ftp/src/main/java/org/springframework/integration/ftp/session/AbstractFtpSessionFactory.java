@@ -31,6 +31,7 @@ import org.springframework.util.Assert;
  * @author Mark Fisher
  * @author Oleg Zhurakousky
  * @author Sharang Gupta
+ * @author Artem Bilan
  *
  * @since 2.0
  */
@@ -164,11 +165,13 @@ public abstract class AbstractFtpSessionFactory<T extends FTPClient> implements 
 	 * therefore this setter also switches the {@code clientMode} to the
 	 * {@link FTPClient#PASSIVE_LOCAL_DATA_CONNECTION_MODE}:
 	 * the server cannot connect back to the client through a proxy.
-	 * If the {@code clientMode} is changed afterwards to another mode, the {@link #getSession()} fails.
+	 * If the {@code clientMode} is changed afterward to another mode, the {@link #getSession()} fails.
 	 * A {@link Proxy.Type#SOCKS} proxy is used as is.
-	 * A {@link Proxy.Type#HTTP} proxy is used with the HTTP {@code CONNECT} tunneling of the JVM;
-	 * the credentials for such a proxy, if any, have to be provided through a {@link java.net.Authenticator}.
-	 * See the {@link FtpHttpProxySessionFactory} for an HTTP proxy with credentials.
+	 * A {@link Proxy.Type#HTTP} proxy is used with an internal HTTP {@code CONNECT} tunneling
+	 * for the control connection, as a workaround for the HTTP tunneling of the JVM
+	 * ({@code new Socket(Proxy)}) which may lose the server greeting arriving together with the proxy response.
+	 * The credentials for an HTTP proxy are not supported:
+	 * see the {@link FtpHttpProxySessionFactory} for an HTTP proxy with credentials.
 	 * @param proxy the proxy.
 	 * @since 7.2
 	 * @see FTPClient#setProxy(Proxy)
@@ -209,6 +212,12 @@ public abstract class AbstractFtpSessionFactory<T extends FTPClient> implements 
 		client.setControlEncoding(this.controlEncoding);
 		if (this.proxy != null) {
 			client.setProxy(this.proxy);
+			if (Proxy.Type.HTTP.equals(this.proxy.type())) {
+				// Replace the 'DefaultSocketFactory(proxy)' installed by the 'setProxy()' to work around
+				// the JVM HTTP tunneling losing the server greeting. The 'getProxy()' is still needed
+				// for the 'FTPSClient' data connections, which are safe with the JVM tunneling.
+				client.setSocketFactory(new HttpConnectSocketFactory(this.proxy));
+			}
 		}
 
 		this.postProcessClientBeforeConnect(client);

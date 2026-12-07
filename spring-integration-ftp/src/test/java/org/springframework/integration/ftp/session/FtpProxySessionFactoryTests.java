@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
  * Tests the FTP session factories against a real FTP server, through real proxies.
  *
  * @author Sharang Gupta
+ * @author Artem Bilan
  *
  * @since 7.2
  */
@@ -48,10 +49,11 @@ public class FtpProxySessionFactoryTests extends FtpTestSupport {
 	}
 
 	@Test
-	void sessionIsEstablishedThroughAnHttpProxyOfTheJvm() throws IOException {
+	void sessionIsEstablishedThroughAnHttpProxyWithoutCredentials() throws IOException {
 		try (LocalProxyServer proxy = LocalProxyServer.httpConnect(null, null)) {
 			DefaultFtpSessionFactory sessionFactory = rawSessionFactory();
 			sessionFactory.setProxy(new Proxy(Proxy.Type.HTTP, proxy.address()));
+			sessionFactory.setConnectTimeout(10_000);
 
 			assertFileRoundTrip(sessionFactory);
 

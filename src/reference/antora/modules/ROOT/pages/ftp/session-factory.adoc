@@ -86,7 +86,12 @@ The proxy is used for the control connection and for the data connections, which
 Therefore, setting the `proxy` also switches the `clientMode` to the passive mode.
 If the `clientMode` is changed afterwards to another mode, the session factory fails to create a session.
 A `Proxy.Type.SOCKS` proxy is used as is.
-A `Proxy.Type.HTTP` proxy is used with the HTTP `CONNECT` tunneling of the JVM; the credentials for such a proxy, if any, have to be provided through a `java.net.Authenticator`.
+A `Proxy.Type.HTTP` proxy is used with the HTTP `CONNECT` tunneling; the credentials for such a proxy are not supported, see the `FtpHttpProxySessionFactory` for an HTTP proxy with credentials.
+
+NOTE: Starting with version 7.2.1, the control connection through a `Proxy.Type.HTTP` proxy is not tunneled by the JVM (`new Socket(Proxy)`) anymore.
+The JVM tunneling may lose the server greeting arriving together with the proxy response, which then leads to a random `Timed out waiting for initial connect reply` failure.
+This is a workaround until the problem is fixed in the JDK.
+Consequently, a `java.net.Authenticator` is not consulted for the HTTP proxy credentials anymore: use the `FtpHttpProxySessionFactory` instead.
 
 The following example shows a session factory that connects through a SOCKS proxy:
 
