@@ -28,11 +28,51 @@ import static org.mockito.Mockito.when;
 /**
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 3.0.6
  *
  */
 public class MailReceiverTests {
+
+	@Test
+	void toStringWithMalformedEncodedPasswordDoesNotThrow() {
+		assertThat(new ImapMailReceiver("imaps://user:100%@mail.example.com/INBOX").toString())
+				.isEqualTo("imaps://mail.example.com/INBOX")
+				.doesNotContain("100%");
+	}
+
+	@Test
+	void toStringMasksPassword() {
+		assertThat(new ImapMailReceiver("imaps://user:secret@mail.example.com/INBOX").toString())
+				.isEqualTo("imaps://user:*****@mail.example.com/INBOX")
+				.doesNotContain("secret");
+	}
+
+	@Test
+	void toStringMasksPasswordAndKeepsPort() {
+		assertThat(new ImapMailReceiver("imaps://user:secret@mail.example.com:993/INBOX").toString())
+				.isEqualTo("imaps://user:*****@mail.example.com:993/INBOX");
+	}
+
+	@Test
+	void toStringMasksEncodedPassword() {
+		assertThat(new ImapMailReceiver("imaps://user:p%40ss@mail.example.com/INBOX").toString())
+				.doesNotContain("p%40ss")
+				.doesNotContain("p@ss")
+				.contains("user:*****@");
+	}
+
+	@Test
+	void toStringWithoutPasswordIsUnmasked() {
+		assertThat(new ImapMailReceiver("imaps://user@mail.example.com/INBOX").toString())
+				.isEqualTo("imaps://user@mail.example.com/INBOX");
+	}
+
+	@Test
+	void toStringWithoutUrlIsEmpty() {
+		assertThat(new ImapMailReceiver().toString()).isEmpty();
+	}
 
 	@Test
 	public void testStoreConnectAndFolderCloseWhenNoMessages() throws Exception {

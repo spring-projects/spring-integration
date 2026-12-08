@@ -62,6 +62,7 @@ import org.springframework.util.ObjectUtils;
  * @author Ngoc Nhan
  * @author Filip Hrisafov
  * @author Jiandong Ma
+ * @author Glenn Renfro
  *
  * @since 7.0
  */
@@ -335,7 +336,7 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 		}
 		if (!this.store.isConnected()) {
 			URLName urlName = this.store.getURLName();
-			this.logger.debug(() -> "connecting to store [" + urlName + "]");
+			this.logger.debug(() -> "connecting to store [" + toPasswordProtectedString(urlName) + "]");
 			this.store.connect();
 		}
 	}
@@ -357,7 +358,7 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 			return;
 		}
 		URLName urlName = this.folder.getURLName();
-		this.logger.debug(() -> "opening folder [" + urlName + "]");
+		this.logger.debug(() -> "opening folder [" + toPasswordProtectedString(urlName) + "]");
 		this.folder.open(this.folderOpenMode);
 	}
 
@@ -655,9 +656,25 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 
 	@Override
 	public String toString() {
-		String urlName = this.store != null && this.store.getURLName() != null
-				? this.store.getURLName().toString() : "";
-		return this.url != null ? this.url.toString() : urlName;
+		URLName urlName = this.url;
+		if (urlName == null && this.store != null) {
+			urlName = this.store.getURLName();
+		}
+		return urlName != null ? toPasswordProtectedString(urlName) : "";
+	}
+
+	private static String toPasswordProtectedString(@Nullable URLName urlName) {
+		if (urlName == null) {
+			return "null";
+		}
+		try {
+			return MailTransportUtils.toPasswordProtectedString(urlName);
+		}
+		catch (RuntimeException ex) {
+			// Malformed URL-encoded user info cannot be decoded: render the URL without it
+			return new URLName(urlName.getProtocol(), urlName.getHost(), urlName.getPort(), urlName.getFile(),
+					null, null).toString();
+		}
 	}
 
 	@Override
