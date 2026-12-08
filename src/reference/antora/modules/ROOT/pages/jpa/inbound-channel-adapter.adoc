@@ -10,7 +10,7 @@ The following XML configures an `inbound-channel-adapter`:
 <int-jpa:inbound-channel-adapter channel="inboundChannelAdapterOne"  <1>
                     entity-manager="em"                              <2>
                     auto-startup="true"                              <3>
-                    query="select s from Student s"                  <4>
+                    jpa-query="select s from Student s"              <4>
                     expect-single-result="true"                      <5>
                     max-results=""                                   <6>
                     max-results-expression=""                        <7>
@@ -22,7 +22,7 @@ The following XML configures an `inbound-channel-adapter`:
 </int-jpa:inbound-channel-adapter>
 ----
 
-<1> The channel over which the `inbound-channel-adapter` puts the messages (with the payload) after executing the JPA QL in the `query` attribute.
+<1> The channel over which the `inbound-channel-adapter` puts the messages (with the payload) after executing the JPA QL in the `jpa-query` attribute.
 <2> The `EntityManager` instance used to perform the required JPA operations.
 <3> Attribute signaling whether the component should automatically start when the application context starts.
 The value defaults to `true`.
@@ -55,7 +55,7 @@ The following listing shows all the values that can be set for an `inbound-chann
   auto-startup="true"           <1>
   channel=""                    <2>
   delete-after-poll="false"     <3>
-  delete-per-row="false"        <4>
+  delete-in-batch="false"       <4>
   entity-class=""               <5>
   entity-manager=""             <6>
   entity-manager-factory=""     <7>
@@ -80,8 +80,8 @@ By default, the value is `false` (that is, the records are not deleted).
 You must ensure that the component operates as part of a transaction.
 Otherwise, you may encounter an exception, such as: `java.lang.IllegalArgumentException: Removing a detached instance ...`.
 Optional.
-<4> A boolean flag that indicates whether the records can be deleted in bulk or must be deleted one record at a time.
-By default, the value is `false` (that is, the records can be bulk-deleted).
+<4> A boolean flag that indicates whether the records are deleted in bulk (`true`) or one record at a time (`false`).
+By default, the value is `false` (that is, the records are deleted one at a time).
 Optional.
 <5> The fully qualified name of the entity class to be queried from the database.
 The adapter automatically builds a JPA Query based on the entity class name.

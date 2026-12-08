@@ -22,8 +22,7 @@ The following example shows how to configure an SFTP outbound channel adapter:
     remote-file-separator="/"
     remote-directory="foo/bar"
     remote-filename-generator-expression="payload.getName() + '-mysuffix'"
-    filename-generator="fileNameGenerator"
-    use-temporary-filename="true"
+    use-temporary-file-name="true"
     chmod="600"
     mode="REPLACE"/>
 ----

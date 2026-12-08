@@ -115,8 +115,8 @@ The following example shows several different ways to use XPath expressions, inc
 </int-xml:xpath-filter>
 
 <util:map id="defaultNamespaces">
-    <util:entry key="ns1" value="www.example.org/one"/>
-    <util:entry key="ns2" value="www.example.org/two"/>
+    <entry key="ns1" value="www.example.org/one"/>
+    <entry key="ns2" value="www.example.org/two"/>
 </util:map>
 ----
 

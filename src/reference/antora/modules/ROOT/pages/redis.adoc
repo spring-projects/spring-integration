@@ -1284,7 +1284,7 @@ XML::
 <int-redis:queue-inbound-gateway
         request-channel=""  <1>
         reply-channel=""  <2>
-        executor=""  <3>
+        task-executor=""  <3>
         reply-timeout=""  <4>
         connection-factory=""  <5>
         queue=""  <6>
