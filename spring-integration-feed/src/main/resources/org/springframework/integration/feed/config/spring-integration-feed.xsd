@@ -104,6 +104,16 @@
 					<xsd:union memberTypes="xsd:boolean xsd:string"/>
 				</xsd:simpleType>
 			</xsd:attribute>
+			<xsd:attribute name="future-date-tolerance" type="xsd:string" use="optional">
+				<xsd:annotation>
+					<xsd:documentation>
+						An ISO-8601 duration (e.g. 'PT12H') for how far in the future, relative to the current time,
+						an entry date may be. Entries dated later than the current time plus this tolerance
+						are not emitted until their date is within the tolerance.
+						Defaults to 'P1D'.
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:attribute>
 		</xsd:complexType>
 	</xsd:element>
 

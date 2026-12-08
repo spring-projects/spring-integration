@@ -5,6 +5,8 @@
 
 package org.springframework.integration.feed.config;
 
+import java.time.Duration;
+
 import org.w3c.dom.Element;
 
 import org.springframework.beans.BeanMetadataElement;
@@ -24,6 +26,7 @@ import org.springframework.util.StringUtils;
  * @author Mark Fisher
  * @author Gunnar Hillert
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -60,6 +63,15 @@ public class FeedInboundChannelAdapterParser extends AbstractPollingInboundChann
 		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(sourceBuilder, element, "feed-input", "syndFeedInput");
 
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(sourceBuilder, element, "preserve-wire-feed");
+
+		String futureDateTolerance = element.getAttribute("future-date-tolerance");
+		if (StringUtils.hasText(futureDateTolerance)) {
+			sourceBuilder.addPropertyValue("futureDateTolerance",
+					BeanDefinitionBuilder.genericBeanDefinition(Duration.class)
+							.setFactoryMethod("parse")
+							.addConstructorArgValue(futureDateTolerance)
+							.getBeanDefinition());
+		}
 
 		return sourceBuilder.getBeanDefinition();
 	}
