@@ -5,6 +5,7 @@
 
 package org.springframework.integration.http.inbound;
 
+import java.util.Date;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -20,21 +21,29 @@ import org.springframework.expression.Expression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.http.HttpStatus;
 import org.springframework.integration.channel.DirectChannel;
+import org.springframework.integration.channel.NullChannel;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.handler.AbstractReplyProducingMessageHandler;
 import org.springframework.integration.http.AbstractHttpInboundTests;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.test.support.TestApplicationContextAware;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartHttpServletRequest;
 import org.springframework.validation.Errors;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.multipart.MultipartResolver;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.View;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * @author Mark Fisher
@@ -43,6 +52,7 @@ import static org.mockito.Mockito.mock;
  * @author Biju Kunjummen
  * @author Artem Bilan
  * @author Anthony Schweigard
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -415,6 +425,90 @@ public class HttpRequestHandlingControllerTests extends AbstractHttpInboundTests
 		assertThat(modelAndView.getModelMap()).doesNotContainKey("errors");
 		assertThat(modelAndView.getModelMap()).containsKey("cookiesReply");
 		assertThat(modelAndView.getModelMap()).containsEntry("cookiesReply", "first");
+	}
+
+	@Test
+	void multipartCleanedUpAfterSuccessfulRequest() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingController controller = multipartController(multipartResolver, false, new NullChannel());
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+
+		controller.handleRequest(request, new MockHttpServletResponse());
+
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void multipartCleanedUpWhenFlowThrows() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		DirectChannel requestChannel = new DirectChannel();
+		requestChannel.subscribe(message -> {
+			throw new IllegalStateException("flow failure");
+		});
+		HttpRequestHandlingController controller = multipartController(multipartResolver, true, requestChannel);
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+
+		ModelAndView modelAndView = controller.handleRequest(request, new MockHttpServletResponse());
+
+		assertThat(modelAndView.getModel()).containsKey("errors");
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void multipartCleanedUpWhenRequestEntityFails() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingController controller = multipartController(multipartResolver, false, new NullChannel());
+		controller.setRequestPayloadTypeClass(Date.class);
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+
+		ModelAndView modelAndView = controller.handleRequest(request, new MockHttpServletResponse());
+
+		assertThat(modelAndView.getModel()).containsKey("errors");
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void cleanupFailureDoesNotBreakResponse() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingController controller = multipartController(multipartResolver, false, new NullChannel());
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+		doThrow(new IllegalStateException("cleanup failure")).when(multipartResolver).cleanupMultipart(resolvedRequest);
+
+		ModelAndView modelAndView = controller.handleRequest(request, new MockHttpServletResponse());
+
+		assertThat(modelAndView.getModel()).doesNotContainKey("errors");
+		assertThat(modelAndView.getViewName()).isEqualTo("view");
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void upstreamResolvedMultipartNotCleanedUp() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingController controller = multipartController(multipartResolver, false, new NullChannel());
+		MockMultipartHttpServletRequest request = new MockMultipartHttpServletRequest();
+		request.setContentType("multipart/form-data");
+
+		controller.handleRequest(request, new MockHttpServletResponse());
+
+		verify(multipartResolver, never()).cleanupMultipart(any());
+	}
+
+	private HttpRequestHandlingController multipartController(MultipartResolver multipartResolver,
+			boolean expectReply, MessageChannel requestChannel) {
+
+		HttpRequestHandlingController controller = new HttpRequestHandlingController(expectReply);
+		controller.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		controller.setMultipartResolver(multipartResolver);
+		controller.setRequestChannel(requestChannel);
+		controller.setRequestPayloadTypeClass(String.class);
+		controller.setViewName("view");
+		controller.afterPropertiesSet();
+		controller.start();
+		return controller;
 	}
 
 }

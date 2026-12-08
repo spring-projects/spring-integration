@@ -97,6 +97,7 @@ import org.springframework.web.servlet.HandlerMapping;
  * @author Biju Kunjummen
  * @author Trung Pham
  * @author Jooyoung Pyoung
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -326,7 +327,6 @@ public abstract class HttpRequestHandlingEndpointSupport extends BaseHttpInbound
 			return reply;
 		}
 		finally {
-			postProcessRequest(servletRequest);
 			this.activeCount.decrementAndGet();
 		}
 	}
@@ -459,13 +459,30 @@ public abstract class HttpRequestHandlingEndpointSupport extends BaseHttpInbound
 	}
 
 	/**
-	 * Clean up any resources used by the given multipart request (if any).
-	 * @param request current HTTP request
+	 * Clean up a multipart request resolved by this endpoint in {@link #prepareRequest(HttpServletRequest)};
+	 * that is, one that is not the same instance as the original request.
+	 * A multipart request resolved upstream (e.g. by the {@link DispatcherServlet})
+	 * is left to its owner to clean up.
+	 * A failure during cleanup is logged and not propagated.
+	 * @param originalRequest the HTTP request as received by this endpoint.
+	 * @param preparedRequest the request returned from {@link #prepareRequest(HttpServletRequest)}.
+	 * @since 7.0.9
 	 * @see MultipartResolver#cleanupMultipart
 	 */
-	private void postProcessRequest(HttpServletRequest request) {
-		if (this.multipartResolver != null && request instanceof MultipartHttpServletRequest) {
-			this.multipartResolver.cleanupMultipart((MultipartHttpServletRequest) request);
+	protected final void cleanupSelfResolvedMultipart(HttpServletRequest originalRequest,
+			ServletServerHttpRequest preparedRequest) {
+
+		MultipartResolver resolver = this.multipartResolver;
+		if (resolver != null
+				&& preparedRequest.getServletRequest() instanceof MultipartHttpServletRequest multipartRequest
+				&& multipartRequest != originalRequest) {
+
+			try {
+				resolver.cleanupMultipart(multipartRequest);
+			}
+			catch (RuntimeException ex) {
+				logger.warn(ex, "Failed to clean up multipart request");
+			}
 		}
 	}
 
