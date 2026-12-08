@@ -40,6 +40,7 @@ import org.springframework.web.servlet.mvc.Controller;
  * @author Mark Fisher
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -141,8 +142,9 @@ public class HttpRequestHandlingController extends HttpRequestHandlingEndpointSu
 	@Override
 	public final ModelAndView handleRequest(HttpServletRequest servletRequest, HttpServletResponse servletResponse) {
 		ModelAndView modelAndView = new ModelAndView();
+		ServletServerHttpRequest request = null;
 		try {
-			ServletServerHttpRequest request = prepareRequest(servletRequest);
+			request = prepareRequest(servletRequest);
 
 			RequestEntity<Object> httpEntity = prepareRequestEntity(request);
 
@@ -183,6 +185,11 @@ public class HttpRequestHandlingController extends HttpRequestHandlingEndpointSu
 							"The exception is of type " + e.getClass() + " and it has a message: (" +
 							e.getMessage() + ")");
 			modelAndView.addObject(this.errorsKey, errors);
+		}
+		finally {
+			if (request != null) {
+				cleanupSelfResolvedMultipart(servletRequest, request);
+			}
 		}
 		return modelAndView;
 	}
