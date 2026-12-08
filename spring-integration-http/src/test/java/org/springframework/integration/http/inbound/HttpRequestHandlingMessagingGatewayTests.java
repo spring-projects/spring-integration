@@ -10,6 +10,7 @@ import java.io.PrintWriter;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,16 +41,22 @@ import org.springframework.integration.http.converter.SerializingHttpMessageConv
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.test.support.TestApplicationContextAware;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.support.GenericMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartHttpServletRequest;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.SerializationUtils;
 import org.springframework.web.multipart.MultipartResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -58,6 +65,7 @@ import static org.mockito.Mockito.verify;
  * @author Gunnar Hillert
  * @author Artem Bilan
  * @author Biju Kunjummen
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -458,6 +466,130 @@ public class HttpRequestHandlingMessagingGatewayTests extends AbstractHttpInboun
 	}
 
 	@Test
+	void multipartCleanedUpAfterSuccessfulRequest() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, false, new NullChannel());
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+
+		gateway.handleRequest(request, new MockHttpServletResponse());
+
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void multipartCleanedUpWhenFlowThrows() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		DirectChannel requestChannel = new DirectChannel();
+		requestChannel.subscribe(message -> {
+			throw new IllegalStateException("flow failure");
+		});
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, true, requestChannel);
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> gateway.handleRequest(request, new MockHttpServletResponse()))
+				.havingRootCause()
+				.isInstanceOf(IllegalStateException.class)
+				.withMessage("flow failure");
+
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void flowFailureNotMaskedByCleanupFailure() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		DirectChannel requestChannel = new DirectChannel();
+		requestChannel.subscribe(message -> {
+			throw new IllegalStateException("flow failure");
+		});
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, true, requestChannel);
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+		doThrow(new IllegalStateException("cleanup failure")).when(multipartResolver).cleanupMultipart(resolvedRequest);
+
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> gateway.handleRequest(request, new MockHttpServletResponse()))
+				.havingRootCause()
+				.isInstanceOf(IllegalStateException.class)
+				.withMessage("flow failure");
+
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void multipartCleanedUpWhenEndpointStopped() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, false, new NullChannel());
+		gateway.stop();
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		gateway.handleRequest(request, response);
+
+		assertThat(response.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void multipartCleanedUpWhenRequestEntityFails() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, false, new NullChannel());
+		gateway.setRequestPayloadTypeClass(Date.class);
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> gateway.handleRequest(request, new MockHttpServletResponse()))
+				.withMessageContaining("no suitable HttpMessageConverter");
+
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
+	void upstreamResolvedMultipartNotCleanedUp() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, false, new NullChannel());
+		MockMultipartHttpServletRequest request = new MockMultipartHttpServletRequest();
+		request.setContentType("multipart/form-data");
+
+		gateway.handleRequest(request, new MockHttpServletResponse());
+
+		verify(multipartResolver, never()).cleanupMultipart(any());
+	}
+
+	@Test
+	void nonMultipartRequestNotCleanedUp() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, false, new NullChannel());
+		MockHttpServletRequest request = new MockHttpServletRequest("POST", "/test");
+		request.setContentType("text/plain");
+		request.setContent("hello".getBytes());
+
+		gateway.handleRequest(request, new MockHttpServletResponse());
+
+		verify(multipartResolver, never()).resolveMultipart(any());
+		verify(multipartResolver, never()).cleanupMultipart(any());
+	}
+
+	@Test
+	void cleanupFailureDoesNotBreakResponse() throws Exception {
+		MultipartResolver multipartResolver = mock();
+		HttpRequestHandlingMessagingGateway gateway = multipartGateway(multipartResolver, false, new NullChannel());
+		MockHttpServletRequest request = unresolvedMultipartRequest();
+		MockMultipartHttpServletRequest resolvedRequest = resolvedMultipartRequest(multipartResolver, request);
+		doThrow(new IllegalStateException("cleanup failure")).when(multipartResolver).cleanupMultipart(resolvedRequest);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		gateway.handleRequest(request, response);
+
+		assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());
+		verify(multipartResolver).cleanupMultipart(resolvedRequest);
+	}
+
+	@Test
 	public void deleteRequestBodyIgnored() throws Exception {
 		QueueChannel channel = new QueueChannel();
 		HttpRequestHandlingMessagingGateway gateway = new HttpRequestHandlingMessagingGateway(false);
@@ -482,6 +614,19 @@ public class HttpRequestHandlingMessagingGatewayTests extends AbstractHttpInboun
 		List<String> twoValues = map.get("two");
 		assertThat(oneValues).containsExactly("1");
 		assertThat(twoValues).containsExactly("2");
+	}
+
+	private HttpRequestHandlingMessagingGateway multipartGateway(MultipartResolver multipartResolver,
+			boolean expectReply, MessageChannel requestChannel) {
+
+		HttpRequestHandlingMessagingGateway gateway = new HttpRequestHandlingMessagingGateway(expectReply);
+		gateway.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		gateway.setMultipartResolver(multipartResolver);
+		gateway.setRequestChannel(requestChannel);
+		gateway.setRequestPayloadTypeClass(String.class);
+		gateway.afterPropertiesSet();
+		gateway.start();
+		return gateway;
 	}
 
 	private static class ContentTypeCheckingMockHttpServletResponse extends MockHttpServletResponse {
