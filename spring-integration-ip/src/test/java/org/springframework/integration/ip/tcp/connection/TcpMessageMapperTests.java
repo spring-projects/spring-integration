@@ -63,7 +63,7 @@ public class TcpMessageMapperTests {
 	public void testToMessage() {
 		TcpMessageMapper mapper = new TcpMessageMapper();
 		mapper.setBeanFactory(mock());
-		TcpConnection connection = createMockTcpConcnection(TEST_PAYLOAD.getBytes(), "MyHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(TEST_PAYLOAD.getBytes(), "MyHost", "1.1.1.1", 1234);
 		InetAddress local = mock(InetAddress.class);
 		Socket socket = createMockSocket(local);
 		SocketInfo info = new SocketInfo(socket);
@@ -82,7 +82,7 @@ public class TcpMessageMapperTests {
 		TcpMessageMapper mapper = new TcpMessageMapper();
 		mapper.setAddContentTypeHeader(true);
 		mapper.setBeanFactory(mock());
-		TcpConnection connection = createMockTcpConcnection(TEST_PAYLOAD.getBytes(), "MyHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(TEST_PAYLOAD.getBytes(), "MyHost", "1.1.1.1", 1234);
 		InetAddress local = mock(InetAddress.class);
 		Socket socket = createMockSocket(local);
 		SocketInfo info = new SocketInfo(socket);
@@ -105,7 +105,7 @@ public class TcpMessageMapperTests {
 		mapper.setAddContentTypeHeader(true);
 		mapper.setContentType("application/octet-stream;charset=ISO-8859-1");
 		mapper.setBeanFactory(mock());
-		TcpConnection connection = createMockTcpConcnection(TEST_PAYLOAD.getBytes(), "MyHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(TEST_PAYLOAD.getBytes(), "MyHost", "1.1.1.1", 1234);
 		InetAddress local = mock(InetAddress.class);
 		Socket socket = createMockSocket(local);
 		SocketInfo info = new SocketInfo(socket);
@@ -344,7 +344,7 @@ public class TcpMessageMapperTests {
 		MapJsonSerializer deserializer = new MapJsonSerializer();
 		Map<?, ?> map = deserializer.deserialize(new ByteArrayInputStream(json.getBytes("UTF-8")));
 
-		TcpConnection connection = createMockTcpConcnection(map, "someHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(map, "someHost", "1.1.1.1", 1234);
 		when(connection.getConnectionId()).thenReturn("someId");
 		Message<?> message = mapper.toMessage(connection);
 		assertThat(message.getPayload()).isEqualTo("foo");
@@ -370,7 +370,7 @@ public class TcpMessageMapperTests {
 
 		DefaultDeserializer deserializer = new DefaultDeserializer();
 		map = (Map<?, ?>) deserializer.deserialize(new ByteArrayInputStream(baos.toByteArray()));
-		TcpConnection connection = createMockTcpConcnection(map, "someHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(map, "someHost", "1.1.1.1", 1234);
 		when(connection.getConnectionId()).thenReturn("someId");
 		Message<?> message = mapper.toMessage(connection);
 		assertThat(message.getPayload()).isEqualTo("foo");
@@ -390,7 +390,7 @@ public class TcpMessageMapperTests {
 		MessageConvertingTcpMessageMapper mapper = new MessageConvertingTcpMessageMapper(converter);
 		byte[] bytes = (byte[]) mapper.fromMessage(outMessage);
 
-		TcpConnection connection = createMockTcpConcnection(bytes, "someHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(bytes, "someHost", "1.1.1.1", 1234);
 		when(connection.getConnectionId()).thenReturn("someId");
 		Message<?> message = mapper.toMessage(connection);
 		assertThat(message.getPayload()).isEqualTo("foo");
@@ -411,7 +411,7 @@ public class TcpMessageMapperTests {
 		mapper.setBeanFactory(mock());
 		byte[] bytes = (byte[]) mapper.fromMessage(outMessage);
 
-		TcpConnection connection = createMockTcpConcnection(bytes, "someHost", "1.1.1.1", 1234);
+		TcpConnection connection = createMockTcpConnection(bytes, "someHost", "1.1.1.1", 1234);
 		when(connection.getConnectionId()).thenReturn("someId");
 		Message<?> message = mapper.toMessage(connection);
 		assertThat(message.getPayload()).isEqualTo("foo");
@@ -422,11 +422,11 @@ public class TcpMessageMapperTests {
 		assertThat(message.getHeaders().get(IpHeaders.CONNECTION_ID)).isEqualTo("someId");
 	}
 
-	private static TcpConnection createMockTcpConcnection(Object bytes, String hostName, String ipAdress, int port) {
+	private static TcpConnection createMockTcpConnection(Object bytes, String hostName, String ipAddress, int port) {
 		TcpConnection connection = mock(TcpConnection.class);
 		when(connection.getPayload()).thenReturn(bytes);
 		when(connection.getHostName()).thenReturn(hostName);
-		when(connection.getHostAddress()).thenReturn(ipAdress);
+		when(connection.getHostAddress()).thenReturn(ipAddress);
 		when(connection.getPort()).thenReturn(port);
 		return connection;
 	}
