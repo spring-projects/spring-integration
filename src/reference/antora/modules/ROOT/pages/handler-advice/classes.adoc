@@ -131,7 +131,7 @@ You can also define the advice directly within the chain, as the following examp
 ----
 <int:service-activator input-channel="input" ref="failer" method="service">
     <int:request-handler-advice-chain>
-        <int:retry-advice id="retrier" max-retries="4" recovery-channel="myErrorChannel">
+        <int:retry-advice max-retries="4" recovery-channel="myErrorChannel">
             <int:exponential-back-off initial="1000" multiplier="5.0" maximum="60000" />
         </int:retry-advice>
     </int:request-handler-advice-chain>

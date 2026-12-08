@@ -1226,7 +1226,7 @@ XML::
     auto-startup="true"
     should-delete-messages="false"
     java-mail-properties="javaMailProperties">
-    <int:transactional synchronization-factory="syncFactory"/>
+    <int-mail:transactional synchronization-factory="syncFactory"/>
 </int-mail:imap-idle-channel-adapter>
 
 <int:transaction-synchronization-factory id="syncFactory">

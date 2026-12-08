@@ -17,7 +17,7 @@ The following listing shows two examples (the first of which uses a wildcard):
     url="http://localhost/test2"
     mapped-request-headers="thing1, thing2"
     mapped-response-headers="X-*, HTTP_RESPONSE_HEADERS"
-    channel="someChannel"/>
+    request-channel="someChannel"/>
 
 <int-http:outbound-channel-adapter id="httpAdapter"
     url="http://localhost/test2"
@@ -40,7 +40,7 @@ The following example configures a header mapper for an HTTP gateway:
 <int-http:outbound-gateway id="httpGateway"
     url="http://localhost/test2"
     header-mapper="headerMapper"
-    channel="someChannel"/>
+    request-channel="someChannel"/>
 
 <bean id="headerMapper" class="o.s.i.http.support.DefaultHttpHeaderMapper">
     <property name="inboundHeaderNames" value="thing1*, *thing2, thing3"/>

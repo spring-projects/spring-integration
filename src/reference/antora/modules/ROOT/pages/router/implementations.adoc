@@ -211,7 +211,7 @@ Spring Integration also provides namespace support for the `RecipientListRouter`
 [source,xml]
 ----
 <int:recipient-list-router id="customRouter" input-channel="routingChannel"
-        timeout="1234"
+        send-timeout="1234"
         ignore-send-failures="true"
         apply-sequence="true">
   <int:recipient channel="channel1"/>

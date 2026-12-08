@@ -65,7 +65,7 @@ The following example shows such an arrangement:
 [source, xml]
 ----
 <int-http:inbound-gateway
-                  channel="receiveChannel"
+                  request-channel="receiveChannel"
                   path="/inboundAdapter.htm"
                   request-payload-type="byte[]"
                   message-converters="converters"
