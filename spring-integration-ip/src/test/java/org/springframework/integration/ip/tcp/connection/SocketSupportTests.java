@@ -688,7 +688,7 @@ public class SocketSupportTests implements TestApplicationContextAware {
 			connection.send(new GenericMessage<>("Hello, world!"));
 			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
 			assertThat(new String((byte[]) messages.get(0).getPayload())).isEqualTo("Hello, world!");
-			SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
+			SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine", SSLEngine.class);
 			assertThat(sslEngine.getPeerHost()).isEqualTo("localhost");
 			assertThat(sslEngine.getPeerPort()).isEqualTo(server.getPort());
 		}
@@ -725,7 +725,7 @@ public class SocketSupportTests implements TestApplicationContextAware {
 		when(channel.socket()).thenReturn(mock());
 		when(channel.getRemoteAddress()).thenThrow(new IOException("not connected"));
 		TcpNioConnection connection = support.createNewConnection(channel, false, false, null, null);
-		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
+		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine", SSLEngine.class);
 		assertThat(sslEngine.getPeerHost()).isNull();
 		assertThat(sslEngine.getSSLParameters().getEndpointIdentificationAlgorithm()).isEqualTo("HTTPS");
 	}
@@ -737,7 +737,7 @@ public class SocketSupportTests implements TestApplicationContextAware {
 		when(channel.socket()).thenReturn(mock());
 		when(channel.getRemoteAddress()).thenReturn(new InetSocketAddress("localhost", 1234));
 		TcpNioConnection connection = support.createNewConnection(channel, true, false, null, null);
-		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
+		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine", SSLEngine.class);
 		assertThat(sslEngine.getPeerHost()).isNull();
 		assertThat(sslEngine.getSSLParameters().getEndpointIdentificationAlgorithm()).isNull();
 	}
