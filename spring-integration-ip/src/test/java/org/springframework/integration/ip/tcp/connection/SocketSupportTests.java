@@ -5,17 +5,21 @@
 
 package org.springframework.integration.ip.tcp.connection;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.nio.channels.SocketChannel;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -670,6 +674,137 @@ public class SocketSupportTests implements TestApplicationContextAware {
 
 		client.stop();
 		server.stop();
+	}
+
+	@Test
+	void nioClientVerifiesHostWhenCertificateMatches() throws Exception {
+		List<Message<?>> messages = new CopyOnWriteArrayList<>();
+		CountDownLatch latch = new CountDownLatch(1);
+		TcpNioServerConnectionFactory server = startNioSslServer(testNioSslConnectionSupport(false), messages, latch);
+		TcpNioClientConnectionFactory client = startNioSslClient("localhost", server.getPort(),
+				testNioSslConnectionSupport(true));
+		try {
+			TcpConnection connection = client.getConnection();
+			connection.send(new GenericMessage<>("Hello, world!"));
+			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+			assertThat(new String((byte[]) messages.get(0).getPayload())).isEqualTo("Hello, world!");
+			SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
+			assertThat(sslEngine.getPeerHost()).isEqualTo("localhost");
+			assertThat(sslEngine.getPeerPort()).isEqualTo(server.getPort());
+		}
+		finally {
+			client.stop();
+			server.stop();
+		}
+	}
+
+	@Test
+	void nioClientRejectsCertificateWithMismatchedHost() throws Exception {
+		List<Message<?>> messages = new CopyOnWriteArrayList<>();
+		CountDownLatch latch = new CountDownLatch(1);
+		TcpNioServerConnectionFactory server = startNioSslServer(testNioSslConnectionSupport(false), messages, latch);
+		TcpNioClientConnectionFactory client = startNioSslClient("127.0.0.1", server.getPort(),
+				testNioSslConnectionSupport(true));
+		try {
+			assertThatExceptionOfType(MessagingException.class)
+					.isThrownBy(() -> client.getConnection().send(new GenericMessage<>("Hello, world!")))
+					.withStackTraceContaining("SSLHandshakeException")
+					.withStackTraceContaining("java.security.cert.CertificateException");
+			assertThat(messages).allMatch(ErrorMessage.class::isInstance);
+		}
+		finally {
+			client.stop();
+			server.stop();
+		}
+	}
+
+	@Test
+	void nioClientConnectionWithoutRemoteAddressStillVerifiesHost() throws Exception {
+		DefaultTcpNioSSLConnectionSupport support = testNioSslConnectionSupport(true);
+		SocketChannel channel = mock();
+		when(channel.socket()).thenReturn(mock());
+		when(channel.getRemoteAddress()).thenThrow(new IOException("not connected"));
+		TcpNioConnection connection = support.createNewConnection(channel, false, false, null, null);
+		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
+		assertThat(sslEngine.getPeerHost()).isNull();
+		assertThat(sslEngine.getSSLParameters().getEndpointIdentificationAlgorithm()).isEqualTo("HTTPS");
+	}
+
+	@Test
+	void nioServerConnectionHasNoPeerHostOrEndpointIdentification() throws Exception {
+		DefaultTcpNioSSLConnectionSupport support = testNioSslConnectionSupport(true);
+		SocketChannel channel = mock();
+		when(channel.socket()).thenReturn(mock());
+		when(channel.getRemoteAddress()).thenReturn(new InetSocketAddress("localhost", 1234));
+		TcpNioConnection connection = support.createNewConnection(channel, true, false, null, null);
+		SSLEngine sslEngine = TestUtils.getPropertyValue(connection, "sslEngine");
+		assertThat(sslEngine.getPeerHost()).isNull();
+		assertThat(sslEngine.getSSLParameters().getEndpointIdentificationAlgorithm()).isNull();
+	}
+
+	@Test
+	void nioServerWithClientAuthAndHostVerificationAcceptsClient() throws Exception {
+		DefaultTcpNioSSLConnectionSupport serverSupport = new DefaultTcpNioSSLConnectionSupport(
+				new DefaultTcpSSLContextSupport("server.ks", "server.truststore.ks", "secret", "secret"), true) {
+
+			@Override
+			protected void postProcessSSLEngine(SSLEngine sslEngine) {
+				sslEngine.setNeedClientAuth(true);
+			}
+
+		};
+		List<Message<?>> messages = new CopyOnWriteArrayList<>();
+		CountDownLatch latch = new CountDownLatch(1);
+		TcpNioServerConnectionFactory server = startNioSslServer(serverSupport, messages, latch);
+		// The client presents client.ks for client authentication; host verification is off because
+		// server.ks has no localhost SAN, so only the server-side behavior is under test.
+		TcpNioClientConnectionFactory client = startNioSslClient("localhost", server.getPort(),
+				new DefaultTcpNioSSLConnectionSupport(
+						new DefaultTcpSSLContextSupport("client.ks", "client.truststore.ks", "secret", "secret"), false));
+		try {
+			TcpConnection connection = client.getConnection();
+			connection.send(new GenericMessage<>("Hello, world!"));
+			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+			assertThat(new String((byte[]) messages.get(0).getPayload())).isEqualTo("Hello, world!");
+		}
+		finally {
+			client.stop();
+			server.stop();
+		}
+	}
+
+	private static DefaultTcpNioSSLConnectionSupport testNioSslConnectionSupport(boolean sslVerifyHost) {
+		return new DefaultTcpNioSSLConnectionSupport(
+				new DefaultTcpSSLContextSupport("test.ks", "test.truststore.ks", "secret", "secret"), sslVerifyHost);
+	}
+
+	private static TcpNioServerConnectionFactory startNioSslServer(DefaultTcpNioSSLConnectionSupport support,
+			List<Message<?>> messages, CountDownLatch latch) {
+
+		TcpNioServerConnectionFactory server = new TcpNioServerConnectionFactory(0);
+		server.setTcpNioConnectionSupport(support);
+		server.registerListener(message -> {
+			messages.add(message);
+			latch.countDown();
+		});
+		server.setApplicationEventPublisher(TEST_INTEGRATION_CONTEXT);
+		server.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		server.afterPropertiesSet();
+		server.start();
+		TestingUtilities.waitListening(server, null);
+		return server;
+	}
+
+	private static TcpNioClientConnectionFactory startNioSslClient(String host, int port,
+			DefaultTcpNioSSLConnectionSupport support) {
+
+		TcpNioClientConnectionFactory client = new TcpNioClientConnectionFactory(host, port);
+		client.setTcpNioConnectionSupport(support);
+		client.setApplicationEventPublisher(TEST_INTEGRATION_CONTEXT);
+		client.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		client.afterPropertiesSet();
+		client.start();
+		return client;
 	}
 
 	private static class Replier implements TcpSender {
