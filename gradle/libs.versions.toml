@@ -1,15 +1,15 @@
 [versions]
 # Spring Portfolio dependencies. Usually managed by release train
-micrometerTracingVersion = "1.8.0"
-micrometerVersion = "1.18.0"
-reactorVersion = "2026.0.0"
-springAmqpVersion = "4.2.0"
-springDataVersion = "2026.1.0"
-springGraphqlVersion = "2.1.0"
-springKafkaVersion = "4.2.0"
-springSecurityVersion = "7.2.0"
-springVersion = "7.1.0"
-springWsVersion = "5.1.0"
+micrometerTracingVersion = "1.8.1-SNAPSHOT"
+micrometerVersion = "1.18.1-SNAPSHOT"
+reactorVersion = "2026.0.1-SNAPSHOT"
+springAmqpVersion = "4.2.1-SNAPSHOT"
+springDataVersion = "2026.1.1-SNAPSHOT"
+springGraphqlVersion = "2.1.1-SNAPSHOT"
+springKafkaVersion = "4.2.1-SNAPSHOT"
+springSecurityVersion = "7.2.1-SNAPSHOT"
+springVersion = "7.1.1-SNAPSHOT"
+springWsVersion = "5.1.1-SNAPSHOT"
 
 # Third-party dependencies
 apacheSshdVersion = "2.20.1"
