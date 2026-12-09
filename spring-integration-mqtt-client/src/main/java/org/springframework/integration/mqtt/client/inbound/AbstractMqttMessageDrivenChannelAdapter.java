@@ -6,7 +6,10 @@
 package org.springframework.integration.mqtt.client.inbound;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -70,9 +73,11 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	private volatile boolean cleanSession = true;
 
-	private volatile @Nullable Disposable remainingPublishesSubscription;
+	private final Lock remainingPublishesLock = new ReentrantLock();
 
-	private volatile boolean destroyed;
+	private @Nullable Disposable remainingPublishesSubscription;
+
+	private boolean destroyed;
 
 	protected AbstractMqttMessageDrivenChannelAdapter(ClientManager<T> mqttClientManager) {
 		this.mqttClientManager = mqttClientManager;
@@ -105,10 +110,17 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	@Override
 	public void destroy() {
-		this.destroyed = true;
-		Disposable remainingPublishes = this.remainingPublishesSubscription;
-		if (remainingPublishes != null) {
-			remainingPublishes.dispose();
+		this.remainingPublishesLock.lock();
+		try {
+			this.destroyed = true;
+			Disposable remainingPublishes = this.remainingPublishesSubscription;
+			if (remainingPublishes != null) {
+				remainingPublishes.dispose();
+				this.remainingPublishesSubscription = null;
+			}
+		}
+		finally {
+			this.remainingPublishesLock.unlock();
 		}
 		super.destroy();
 		this.mqttClientManager.removeCallback(this);
@@ -216,8 +228,14 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 	 * @since 7.2.1
 	 */
 	protected void subscribeToRemainingPublishes(Supplier<Disposable> remainingPublishesSubscriber) {
-		if (!this.destroyed) {
-			this.remainingPublishesSubscription = remainingPublishesSubscriber.get();
+		this.remainingPublishesLock.lock();
+		try {
+			if (!this.destroyed) {
+				this.remainingPublishesSubscription = remainingPublishesSubscriber.get();
+			}
+		}
+		finally {
+			this.remainingPublishesLock.unlock();
 		}
 	}
 
@@ -253,7 +271,14 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 			};
 			Executor executorToUse = this.executor;
 			if (executorToUse != null) {
-				executorToUse.execute(task);
+				try {
+					executorToUse.execute(task);
+				}
+				catch (RejectedExecutionException ex) {
+					logger.error(ex, () -> "The executor rejected " + mqttPublish);
+					// Not acknowledged publish would hold the client receive window forever.
+					acknowledgment.acknowledge();
+				}
 			}
 			else {
 				task.run();
