@@ -5,7 +5,10 @@
 
 package org.springframework.integration.smb.session;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import org.codelibs.jcifs.smb.impl.SmbFile;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,7 @@ import org.springframework.messaging.MessagingException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIOException;
 
 /**
  *
@@ -99,6 +103,37 @@ public class SmbSessionTests extends SmbTestSupport {
 				.isSameAs(TestUtils.getPropertyValue(session, "targetSession"));
 
 		newSession.close();
+	}
+
+	@Test
+	public void renameReplacesOnlyExistingFileAndKeepsTargetOnFailure() throws IOException {
+		try (SmbSession session = smbSessionFactory.getSession()) {
+			write(session, "source", "renameTest/source.txt");
+			write(session, "target", "renameTest/target.txt");
+			write(session, "nested", "renameTest/targetDir/nested.txt");
+
+			assertThatIOException()
+					.isThrownBy(() -> session.rename("renameTest/noSuchFile.txt", "renameTest/target.txt"));
+			assertThat(read(session, "renameTest/target.txt")).isEqualTo("target");
+
+			assertThatIOException()
+					.isThrownBy(() -> session.rename("renameTest/source.txt", "renameTest/targetDir"));
+			assertThat(read(session, "renameTest/targetDir/nested.txt")).isEqualTo("nested");
+
+			session.rename("renameTest/source.txt", "renameTest/target.txt");
+			assertThat(session.exists("renameTest/source.txt")).isFalse();
+			assertThat(read(session, "renameTest/target.txt")).isEqualTo("source");
+		}
+	}
+
+	private static void write(SmbSession session, String content, String path) throws IOException {
+		session.write(new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)), path);
+	}
+
+	private static String read(SmbSession session, String path) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		session.read(path, out);
+		return out.toString(StandardCharsets.UTF_8);
 	}
 
 }

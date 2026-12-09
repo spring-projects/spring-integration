@@ -151,6 +151,21 @@ public class FtpRemoteFileTemplateTests extends FtpTestSupport implements TestAp
 		newSession.close();
 	}
 
+	@Test
+	public void renameKeepsTargetOnFailureAndReplacesItOnSuccess() throws IOException {
+		File source = new File(getSourceRemoteDirectory(), "ftpSource2.txt");
+		File target = new File(getSourceRemoteDirectory(), "subFtpSource/subFtpSource1.txt");
+		try (Session<FTPFile> session = this.sessionFactory.getSession()) {
+			assertThatExceptionOfType(IOException.class)
+					.isThrownBy(() -> session.rename("ftpSource/noSuchFile.txt", "ftpSource/ftpSource2.txt"));
+			assertThat(source).hasContent("source2");
+
+			session.rename("ftpSource/ftpSource2.txt", "ftpSource/subFtpSource/subFtpSource1.txt");
+		}
+		assertThat(source).doesNotExist();
+		assertThat(target).hasContent("source2");
+	}
+
 	@Configuration
 	public static class Config {
 
