@@ -5,7 +5,12 @@
 
 package org.springframework.integration.router;
 
+import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
+
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +34,7 @@ import static org.assertj.core.api.Assertions.fail;
  * @author Mark Fisher
  * @author Oleg Zhurakousky
  * @author Artem Bilan
+ * @author Pavan Solanki
  */
 public class ErrorMessageExceptionTypeRouterTests implements TestApplicationContextAware {
 
@@ -263,6 +269,137 @@ public class ErrorMessageExceptionTypeRouterTests implements TestApplicationCont
 				.handleMessage(new GenericMessage<>(new NullPointerException()));
 		assertThat(ctx.getBean("channel", PollableChannel.class).receive(0)).isNotNull();
 		ctx.close();
+	}
+
+	@Test
+	public void circularCauseChainRoutesToMostSpecificMappedCause() {
+		RuntimeException outer = new RuntimeException("outer error");
+		IllegalArgumentException inner = new IllegalArgumentException("bad argument", outer);
+		outer.initCause(inner);
+		ErrorMessage message = new ErrorMessage(outer);
+
+		ErrorMessageExceptionTypeRouter router = new ErrorMessageExceptionTypeRouter();
+		router.setBeanFactory(this.context);
+		router.setApplicationContext(this.context);
+		router.setChannelMapping(RuntimeException.class.getName(), "runtimeExceptionChannel");
+		router.setChannelMapping(IllegalArgumentException.class.getName(), "illegalArgumentChannel");
+		router.setDefaultOutputChannel(this.defaultChannel);
+		router.afterPropertiesSet();
+
+		List<Object> channelKeys = Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+				() -> router.getChannelKeys(message));
+		assertThat(channelKeys).containsExactly(IllegalArgumentException.class.getName());
+
+		Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2), () -> router.handleMessage(message));
+		assertThat(this.illegalArgumentChannel.receive(1000)).isNotNull();
+		assertThat(this.runtimeExceptionChannel.receive(0)).isNull();
+		assertThat(this.defaultChannel.receive(0)).isNull();
+	}
+
+	@Test
+	public void selfReferentialCauseChainTerminates() {
+		@SuppressWarnings("serial")
+		RuntimeException selfReferencing = new RuntimeException("self cycle") {
+
+			@Override
+			public synchronized Throwable getCause() {
+				return this;
+			}
+
+		};
+		ErrorMessage message = new ErrorMessage(selfReferencing);
+
+		ErrorMessageExceptionTypeRouter router = new ErrorMessageExceptionTypeRouter();
+		router.setBeanFactory(this.context);
+		router.setApplicationContext(this.context);
+		router.setChannelMapping(RuntimeException.class.getName(), "runtimeExceptionChannel");
+		router.setDefaultOutputChannel(this.defaultChannel);
+		router.afterPropertiesSet();
+
+		List<Object> channelKeys = Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+				() -> router.getChannelKeys(message));
+		assertThat(channelKeys).containsExactly(RuntimeException.class.getName());
+	}
+
+	@Test
+	public void circularCauseChainWithNonCyclicPrefixTerminates() {
+		RuntimeException cycleStart = new RuntimeException("cycle start");
+		IllegalArgumentException cycleMember = new IllegalArgumentException("cycle member", cycleStart);
+		cycleStart.initCause(cycleMember);
+		Exception outerPrefix = new Exception("outer prefix", cycleStart);
+		ErrorMessage message = new ErrorMessage(outerPrefix);
+
+		ErrorMessageExceptionTypeRouter router = new ErrorMessageExceptionTypeRouter();
+		router.setBeanFactory(this.context);
+		router.setApplicationContext(this.context);
+		router.setChannelMapping(RuntimeException.class.getName(), "runtimeExceptionChannel");
+		router.setChannelMapping(IllegalArgumentException.class.getName(), "illegalArgumentChannel");
+		router.afterPropertiesSet();
+
+		List<Object> channelKeys = Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+				() -> router.getChannelKeys(message));
+		assertThat(channelKeys).containsExactly(IllegalArgumentException.class.getName());
+	}
+
+	@Test
+	public void circularCauseChainWithNoMatchFallsBackToDefaultChannel() {
+		Exception outer = new Exception("outer error");
+		Exception inner = new Exception("inner error", outer);
+		outer.initCause(inner);
+		ErrorMessage message = new ErrorMessage(outer);
+
+		ErrorMessageExceptionTypeRouter router = new ErrorMessageExceptionTypeRouter();
+		router.setBeanFactory(this.context);
+		router.setApplicationContext(this.context);
+		router.setChannelMapping(IllegalArgumentException.class.getName(), "illegalArgumentChannel");
+		router.setDefaultOutputChannel(this.defaultChannel);
+		router.afterPropertiesSet();
+
+		List<Object> channelKeys = Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+				() -> router.getChannelKeys(message));
+		assertThat(channelKeys).isNull();
+
+		Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2), () -> router.handleMessage(message));
+		assertThat(this.defaultChannel.receive(1000)).isNotNull();
+		assertThat(this.illegalArgumentChannel.receive(0)).isNull();
+	}
+
+	@Test
+	public void causeChainWithEqualDistinctThrowablesTraversesToMostSpecificCause() {
+		IllegalArgumentException rootCause = new IllegalArgumentException("deep root cause");
+		RuntimeException middleWrapper = new EqualByMessageRuntimeException("same message", rootCause);
+		RuntimeException outerWrapper = new EqualByMessageRuntimeException("same message", middleWrapper);
+		ErrorMessage message = new ErrorMessage(outerWrapper);
+
+		ErrorMessageExceptionTypeRouter router = new ErrorMessageExceptionTypeRouter();
+		router.setBeanFactory(this.context);
+		router.setApplicationContext(this.context);
+		router.setChannelMapping(RuntimeException.class.getName(), "runtimeExceptionChannel");
+		router.setChannelMapping(IllegalArgumentException.class.getName(), "illegalArgumentChannel");
+		router.afterPropertiesSet();
+
+		List<Object> channelKeys = router.getChannelKeys(message);
+		assertThat(channelKeys).containsExactly(IllegalArgumentException.class.getName());
+	}
+
+	@SuppressWarnings("serial")
+	private static final class EqualByMessageRuntimeException extends RuntimeException {
+
+		private EqualByMessageRuntimeException(String message, Throwable cause) {
+			super(message, cause);
+		}
+
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof EqualByMessageRuntimeException that
+					&& Objects.equals(getMessage(), that.getMessage());
+		}
+
+		@Override
+		public int hashCode() {
+			return Objects.hashCode(getMessage());
+		}
+
 	}
 
 	public static class Config {
