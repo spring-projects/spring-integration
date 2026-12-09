@@ -218,7 +218,7 @@ Spring Integration provides two convenient ways to accomplish this, as the follo
 <int-xml:xslt-transformer id="paramHeadersCombo"
     input-channel="paramHeadersComboChannel" output-channel="output"
     xsl-resource="classpath:transformer.xslt"
-    xslt-param-headers="testP*, *foo, bar, baz">
+    xslt-param-headers="order*, *Id, customerName">
 
     <int-xml:xslt-param name="helloParameter" value="hello"/>
     <int-xml:xslt-param name="firstName" expression="headers.fname"/>
@@ -237,6 +237,18 @@ You can also use property placeholders (such as `${some.value}`).
 So, with the `expression` and `value` attributes, you can map XSLT parameters to any accessible part of the `Message` as well as any literal value.
 
 Starting with Spring Integration 3.0, you can now specify the transformer factory class name by setting the `transformer-factory-class` attribute.
+
+[[xslt-stylesheet-uri-access]]
+==== Stylesheet URI Access
+
+When the `XsltPayloadTransformer` creates the `Templates` from an `xsl-resource`, it sets the `XMLConstants.ACCESS_EXTERNAL_STYLESHEET` property of the `TransformerFactory` to `file,jar:file`.
+This lets the stylesheet resolve `file:` and `jar:file:` URIs, for example, in `xsl:include`, `xsl:import` and the `document()` function.
+The same setting is applied when a `transformer-factory-class` is configured.
+If the `TransformerFactory` does not support this property, the setting is skipped and an `INFO` message is logged.
+To use a different setting, create the `Templates` with your own `TransformerFactory` and provide it with the `xsl-templates` attribute (or the `Templates`-based constructor).
+
+IMPORTANT: The values of the headers matched by `xslt-param-headers` are passed to the stylesheet as is.
+Take this into account when the stylesheet uses such a parameter as a URI, for example, in the `document()` function.
 
 [[xml-using-result-transformers-namespace]]
 == Namespace Configuration and Result Transformers
