@@ -721,29 +721,21 @@ public class FtpServerOutboundTests extends FtpTestSupport {
 		assertThat(this.config.events.get(3)).isInstanceOf(FileWrittenEvent.class);
 		fwe = (FileWrittenEvent) this.config.events.get(3);
 		assertThat(fwe.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir/file.txt");
-		assertThat(this.config.events.get(4)).isInstanceOf(PathRemovedEvent.class);
-		PathRemovedEvent pre = (PathRemovedEvent) this.config.events.get(4);
-		assertThat(pre.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir/file2.txt");
-		assertThat(pre.isDirectory()).isFalse(); // implicit DELE before RNTO
-		assertThat(this.config.events.get(5)).isInstanceOf(PathMovedEvent.class);
-		PathMovedEvent pme = (PathMovedEvent) this.config.events.get(5);
+		assertThat(this.config.events.get(4)).isInstanceOf(PathMovedEvent.class);
+		PathMovedEvent pme = (PathMovedEvent) this.config.events.get(4);
 		assertThat(pme.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir/file2.txt");
-		assertThat(this.config.events.get(6)).isInstanceOf(PathRemovedEvent.class);
-		pre = (PathRemovedEvent) this.config.events.get(6);
+		assertThat(this.config.events.get(5)).isInstanceOf(PathRemovedEvent.class);
+		PathRemovedEvent pre = (PathRemovedEvent) this.config.events.get(5);
 		assertThat(pre.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir/file2.txt");
 		assertThat(pre.isDirectory()).isFalse();
+		assertThat(this.config.events.get(6)).isInstanceOf(PathMovedEvent.class);
+		pme = (PathMovedEvent) this.config.events.get(6);
+		assertThat(pme.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir2");
 		assertThat(this.config.events.get(7)).isInstanceOf(PathRemovedEvent.class);
 		pre = (PathRemovedEvent) this.config.events.get(7);
 		assertThat(pre.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir2");
-		assertThat(pre.isDirectory()).isFalse(); // implicit DELE before RNTO
-		assertThat(this.config.events.get(8)).isInstanceOf(PathMovedEvent.class);
-		pme = (PathMovedEvent) this.config.events.get(8);
-		assertThat(pme.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir2");
-		assertThat(this.config.events.get(9)).isInstanceOf(PathRemovedEvent.class);
-		pre = (PathRemovedEvent) this.config.events.get(9);
-		assertThat(pre.getRequest().getArgument()).isEqualTo("/ftpTarget/allEventsDir2");
 		assertThat(pre.isDirectory()).isTrue();
-		await().untilAsserted(() -> assertThat(this.config.events.get(10)).isInstanceOf(SessionClosedEvent.class));
+		await().untilAsserted(() -> assertThat(this.config.events.get(8)).isInstanceOf(SessionClosedEvent.class));
 		this.config.events.clear();
 		this.config.latch = null;
 	}

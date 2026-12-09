@@ -197,11 +197,24 @@ public class FtpSession implements Session<FTPFile> {
 	public void rename(String pathFrom, String pathTo) throws IOException {
 		assertValidPath(pathFrom);
 		assertValidPath(pathTo);
-		this.client.deleteFile(pathTo);
-		boolean completed = this.client.rename(pathFrom, pathTo);
-		if (!completed) {
+		if (!FTPReply.isPositiveIntermediate(this.client.rnfr(pathFrom))) {
 			throw new IOException("Failed to rename " + pathFrom +
 					" to " + pathTo + SERVER_REPLIED_WITH + this.client.getReplyString());
+		}
+		boolean completed = FTPReply.isPositiveCompletion(this.client.rnto(pathTo));
+		if (!completed) {
+			String replyString = this.client.getReplyString();
+			// Some FTP servers do not rename onto an existing file.
+			// Delete the target and retry only if RNTO failed for a still existing source:
+			// not all servers verify the source on RNFR.
+			if (!pathFrom.equals(pathTo) && exists(pathFrom) && this.client.deleteFile(pathTo)) {
+				completed = this.client.rename(pathFrom, pathTo);
+				replyString = this.client.getReplyString();
+			}
+			if (!completed) {
+				throw new IOException("Failed to rename " + pathFrom +
+						" to " + pathTo + SERVER_REPLIED_WITH + replyString);
+			}
 		}
 		if (LOGGER.isInfoEnabled()) {
 			LOGGER.info("File has been successfully renamed from " + pathFrom + " to " + pathTo);

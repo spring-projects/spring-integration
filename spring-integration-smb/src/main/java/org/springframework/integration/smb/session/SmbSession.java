@@ -17,6 +17,7 @@ import java.util.Arrays;
 import org.codelibs.jcifs.smb.impl.SmbException;
 import org.codelibs.jcifs.smb.impl.SmbFile;
 import org.codelibs.jcifs.smb.impl.SmbFileOutputStream;
+import org.codelibs.jcifs.smb.impl.SmbUnsupportedOperationException;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.core.log.LogAccessor;
@@ -340,19 +341,38 @@ public class SmbSession implements Session<SmbFile> {
 	@Override
 	public void rename(String _pathFrom, String _pathTo) throws IOException {
 		try {
-
 			SmbFile smbFileFrom = createSmbFileObject(_pathFrom);
 			SmbFile smbFileTo = createSmbFileObject(_pathTo);
-			if (smbFileTo.exists()) {
-				smbFileTo.delete();
+			try {
+				smbFileFrom.renameTo(smbFileTo, true);
 			}
-			smbFileFrom.renameTo(smbFileTo);
-
+			catch (SmbUnsupportedOperationException ex) {
+				// SMB1 has no replacing rename
+				renameWithoutReplace(smbFileFrom, smbFileTo);
+			}
 		}
 		catch (SmbException _ex) {
 			throw new IOException("Failed to rename [" + _pathFrom + "] to [" + _pathTo + "].", _ex);
 		}
 		logger.info(() -> "Successfully renamed remote resource [" + _pathFrom + "] to [" + _pathTo + "].");
+	}
+
+	private static void renameWithoutReplace(SmbFile smbFileFrom, SmbFile smbFileTo) throws SmbException {
+		try {
+			smbFileFrom.renameTo(smbFileTo);
+		}
+		catch (SmbException ex) {
+			// Delete and retry only when the target is an existing file,
+			// so neither a directory nor the target of a failed rename is lost.
+			if (ex.getNtStatus() != SmbException.NT_STATUS_OBJECT_NAME_COLLISION
+					|| smbFileFrom.equals(smbFileTo)
+					|| !smbFileTo.isFile()) {
+
+				throw ex;
+			}
+			smbFileTo.delete();
+			smbFileFrom.renameTo(smbFileTo);
+		}
 	}
 
 	@Override
