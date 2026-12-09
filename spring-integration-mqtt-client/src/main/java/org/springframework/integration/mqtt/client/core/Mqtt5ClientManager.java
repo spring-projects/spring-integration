@@ -17,6 +17,7 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  * A client manager implementation for MQTT v5 protocol.
  *
  * @author Jiandong Ma
+ * @author Artem Bilan
  *
  * @since 7.2
  */
@@ -48,6 +49,15 @@ public class Mqtt5ClientManager extends AbstractMqttClientManager<Mqtt5Client, M
 	 */
 	public void setMqttConnect(Mqtt5Connect mqttConnect) {
 		this.mqttConnect = mqttConnect;
+	}
+
+	/**
+	 * Return the Connect message.
+	 * @return the mqttConnect
+	 * @since 7.2.1
+	 */
+	public Mqtt5Connect getMqttConnect() {
+		return this.mqttConnect;
 	}
 
 	/**

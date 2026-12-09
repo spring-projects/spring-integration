@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
+import io.reactivex.disposables.Disposable;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -33,6 +34,7 @@ import org.springframework.util.Assert;
  * @author Jiandong Ma
  * @author WooSeung Kim
  * @author Akshit Khandelwal
+ * @author Artem Bilan
  *
  * @since 7.2
  */
@@ -66,6 +68,12 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	private Class<?> payloadType = byte[].class;
 
+	private volatile boolean cleanSession = true;
+
+	private volatile @Nullable Disposable remainingPublishesSubscription;
+
+	private volatile boolean destroyed;
+
 	protected AbstractMqttMessageDrivenChannelAdapter(ClientManager<T> mqttClientManager) {
 		this.mqttClientManager = mqttClientManager;
 	}
@@ -97,6 +105,11 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	@Override
 	public void destroy() {
+		this.destroyed = true;
+		Disposable remainingPublishes = this.remainingPublishesSubscription;
+		if (remainingPublishes != null) {
+			remainingPublishes.dispose();
+		}
 		super.destroy();
 		this.mqttClientManager.removeCallback(this);
 	}
@@ -173,6 +186,83 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	protected Class<?> getPayloadType() {
 		return this.payloadType;
+	}
+
+	/**
+	 * Set whether the MQTT session is discarded when the client disconnects.
+	 * When {@code false}, the subscriptions are not removed when this adapter is stopped,
+	 * so the broker keeps queuing QoS 1 and 2 messages while the application is offline.
+	 * @param cleanSession the {@code cleanSession} (v3) or {@code cleanStart} (v5) flag of the connection.
+	 * @since 7.2.1
+	 */
+	protected void setCleanSession(boolean cleanSession) {
+		this.cleanSession = cleanSession;
+	}
+
+	/**
+	 * Return whether the MQTT session is discarded when the client disconnects.
+	 * @return the {@code cleanSession} (v3) or {@code cleanStart} (v5) flag of the connection.
+	 * @since 7.2.1
+	 */
+	protected boolean isCleanSession() {
+		return this.cleanSession;
+	}
+
+	/**
+	 * Keep the subscription to the client publishes matched by no subscription flow.
+	 * Such a subscription is cancelled by the client when its session ends, so it is re-established
+	 * by the provided subscriber until this adapter is destroyed.
+	 * @param remainingPublishesSubscriber the subscriber to the remaining publishes of the client.
+	 * @since 7.2.1
+	 */
+	protected void subscribeToRemainingPublishes(Supplier<Disposable> remainingPublishesSubscriber) {
+		if (!this.destroyed) {
+			this.remainingPublishesSubscription = remainingPublishesSubscriber.get();
+		}
+	}
+
+	/**
+	 * Process a publish which has arrived before a subscription flow of this adapter has been registered.
+	 * The persistent session on the broker flushes queued messages right after the {@code CONNACK},
+	 * so they are not matched by any subscription flow of the new client yet.
+	 * This publish is always acknowledged if it does not match the subscriptions of this adapter.
+	 * Otherwise, it is acknowledged after processing, unless {@link #isManualAck()}.
+	 * @param mqttPublish the received MQTT publish.
+	 * @param matches whether the topic of this publish matches the subscriptions of this adapter.
+	 * @param processor the processor for the publish.
+	 * @param acknowledgment the acknowledgment for the received MQTT publish.
+	 * @since 7.2.1
+	 */
+	protected void processRemainingPublish(Object mqttPublish, boolean matches, Runnable processor,
+			SimpleAcknowledgment acknowledgment) {
+
+		try {
+			if (!matches) {
+				acknowledgment.acknowledge();
+				return;
+			}
+			Runnable task = () -> {
+				try {
+					processor.run();
+				}
+				finally {
+					if (!this.manualAck) {
+						acknowledgment.acknowledge();
+					}
+				}
+			};
+			Executor executorToUse = this.executor;
+			if (executorToUse != null) {
+				executorToUse.execute(task);
+			}
+			else {
+				task.run();
+			}
+		}
+		catch (RuntimeException ex) {
+			// An exception must not be thrown into the MQTT client flow since it cancels the subscription.
+			logger.error(ex, () -> "Failed to process " + mqttPublish);
+		}
 	}
 
 	/**
