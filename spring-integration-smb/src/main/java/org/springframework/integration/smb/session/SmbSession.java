@@ -324,18 +324,14 @@ public class SmbSession implements Session<SmbFile> {
 	/**
 	 * Create all directories in the given remote path reference.
 	 * @param _path path remote path, may be a file in which case the file name is ignored
-	 * @return the path created or null
 	 * @throws IOException on error conditions returned by a CIFS server
 	 */
-	@Nullable
-	String mkdirs(String _path) throws IOException {
+	private void mkdirs(String _path) throws IOException {
 		int idxPath = _path.lastIndexOf(SMB_FILE_SEPARATOR);
 		if (idxPath > -1) {
 			String path = _path.substring(0, idxPath + 1);
 			mkdir(path);
-			return path;
 		}
-		return null;
 	}
 
 	@Override
@@ -355,24 +351,6 @@ public class SmbSession implements Session<SmbFile> {
 			throw new IOException("Failed to rename [" + _pathFrom + "] to [" + _pathTo + "].", _ex);
 		}
 		logger.info(() -> "Successfully renamed remote resource [" + _pathFrom + "] to [" + _pathTo + "].");
-	}
-
-	private static void renameWithoutReplace(SmbFile smbFileFrom, SmbFile smbFileTo) throws SmbException {
-		try {
-			smbFileFrom.renameTo(smbFileTo);
-		}
-		catch (SmbException ex) {
-			// Delete and retry only when the target is an existing file,
-			// so neither a directory nor the target of a failed rename is lost.
-			if (ex.getNtStatus() != SmbException.NT_STATUS_OBJECT_NAME_COLLISION
-					|| smbFileFrom.equals(smbFileTo)
-					|| !smbFileTo.isFile()) {
-
-				throw ex;
-			}
-			smbFileTo.delete();
-			smbFileFrom.renameTo(smbFileTo);
-		}
 	}
 
 	@Override
@@ -447,7 +425,7 @@ public class SmbSession implements Session<SmbFile> {
 	 * @return SMB file object
 	 * @throws IOException on error conditions returned by a CIFS server
 	 */
-	SmbFile writeAndClose(InputStream _inputStream, String _path) throws IOException {
+	private SmbFile writeAndClose(InputStream _inputStream, String _path) throws IOException {
 		write(_inputStream, _path);
 		_inputStream.close();
 		return createSmbFileObject(_path);
@@ -515,6 +493,24 @@ public class SmbSession implements Session<SmbFile> {
 	public String getHostPort() {
 		URL url = this.smbShare.getURL();
 		return url.getHost() + ":" + url.getPort();
+	}
+
+	private static void renameWithoutReplace(SmbFile smbFileFrom, SmbFile smbFileTo) throws SmbException {
+		try {
+			smbFileFrom.renameTo(smbFileTo);
+		}
+		catch (SmbException ex) {
+			// Delete and retry only when the target is an existing file,
+			// so neither a directory nor the target of a failed rename is lost.
+			if (ex.getNtStatus() != SmbException.NT_STATUS_OBJECT_NAME_COLLISION
+					|| smbFileFrom.equals(smbFileTo)
+					|| !smbFileTo.isFile()) {
+
+				throw ex;
+			}
+			smbFileTo.delete();
+			smbFileFrom.renameTo(smbFileTo);
+		}
 	}
 
 }
