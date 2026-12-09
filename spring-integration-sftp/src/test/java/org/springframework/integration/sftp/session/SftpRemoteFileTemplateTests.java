@@ -5,6 +5,7 @@
 
 package org.springframework.integration.sftp.session;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
@@ -173,6 +174,32 @@ public class SftpRemoteFileTemplateTests extends SftpTestSupport implements Test
 		oldVersionSession.close();
 
 		factory.destroy();
+	}
+
+	@Test
+	public void renameWithOldSftpVersionKeepsTargetOnFailureAndReplacesItOnSuccess() throws IOException {
+		DefaultSftpSessionFactory factory = new DefaultSftpSessionFactory(false);
+		factory.setHost("localhost");
+		factory.setPort(port);
+		factory.setUser("user");
+		factory.setPassword("password");
+		factory.setAllowUnknownKeys(true);
+		factory.setSftpVersionSelector(SftpVersionSelector.MINIMUM);
+
+		File source = new File(getSourceRemoteDirectory(), "sftpSource2.txt");
+		File target = new File(getSourceRemoteDirectory(), "subSftpSource/subSftpSource1.txt");
+		try (SftpSession session = factory.getSession()) {
+			assertThatExceptionOfType(SftpException.class)
+					.isThrownBy(() -> session.rename("sftpSource/noSuchFile.txt", "sftpSource/sftpSource2.txt"));
+			assertThat(source).hasContent("source2");
+
+			session.rename("sftpSource/sftpSource2.txt", "sftpSource/subSftpSource/subSftpSource1.txt");
+		}
+		finally {
+			factory.destroy();
+		}
+		assertThat(source).doesNotExist();
+		assertThat(target).hasContent("source2");
 	}
 
 	@Test
