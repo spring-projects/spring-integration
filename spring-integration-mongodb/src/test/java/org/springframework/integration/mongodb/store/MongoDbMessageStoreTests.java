@@ -7,12 +7,16 @@ package org.springframework.integration.mongodb.store;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.bson.Document;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.core.convert.ConversionFailedException;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.data.convert.WritingConverter;
+import org.springframework.integration.message.AdviceMessage;
 import org.springframework.integration.store.MessageStore;
 import org.springframework.integration.support.converter.AllowListDeserializingConverter;
 import org.springframework.integration.test.util.TestUtils;
@@ -22,6 +26,7 @@ import org.springframework.messaging.support.GenericMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 /**
  * @author Mark Fisher
@@ -103,11 +108,59 @@ class MongoDbMessageStoreTests extends AbstractMongoDbMessageStoreTests {
 				.hasMessage("trusted failure");
 	}
 
+	@Test
+	void storedMessageTypeMustBeMessage() {
+		MessageStore messageStore = getMessageStore();
+		Message<?> message = new GenericMessage<>("test");
+		messageStore.addMessage(message);
+
+		MONGO_DATABASE_FACTORY.getMongoDatabase()
+				.getCollection("messages")
+				.updateOne(new Document("headers.id", message.getHeaders().getId()),
+						new Document("$set", new Document("_messageType", NotMessage.class.getName())));
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> messageStore.getMessage(message.getHeaders().getId()))
+				.withMessage("The stored message type '" + NotMessage.class.getName() + "' is not a 'Message'");
+
+		assertThat(NotMessage.INSTANCES).hasValue(0);
+	}
+
+	@Test
+	void storedAdviceInputMessageTypeMustBeMessage() {
+		MessageStore messageStore = getMessageStore();
+		Message<?> message = new AdviceMessage<>("test", new GenericMessage<>("input"));
+		messageStore.addMessage(message);
+
+		MONGO_DATABASE_FACTORY.getMongoDatabase()
+				.getCollection("messages")
+				.updateOne(new Document("headers.id", message.getHeaders().getId()),
+						new Document("$set", new Document("inputMessage._class", NotMessage.class.getName())));
+
+		assertThatExceptionOfType(ConversionFailedException.class)
+				.isThrownBy(() -> messageStore.getMessage(message.getHeaders().getId()))
+				.havingCause()
+				.isInstanceOf(IllegalStateException.class)
+				.withMessage("The stored message type '" + NotMessage.class.getName() + "' is not a 'Message'");
+
+		assertThat(NotMessage.INSTANCES).hasValue(0);
+	}
+
 	@SuppressWarnings("serial")
 	private static class StoreFailureException extends RuntimeException {
 
 		StoreFailureException(String message) {
 			super(message);
+		}
+
+	}
+
+	static class NotMessage {
+
+		static final AtomicInteger INSTANCES = new AtomicInteger();
+
+		NotMessage() {
+			INSTANCES.incrementAndGet();
 		}
 
 	}
