@@ -21,7 +21,6 @@ import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscribe;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscription;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.suback.Mqtt5SubAck;
 import com.hivemq.client.mqtt.mqtt5.message.unsubscribe.Mqtt5Unsubscribe;
-import io.reactivex.disposables.Disposable;
 
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.integration.acks.SimpleAcknowledgment;
@@ -94,14 +93,8 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 		}
 		// The persistent session on the broker flushes queued messages right after the CONNACK,
 		// before the subscription flow of this adapter is registered on the new client.
-		subscribeToRemainingPublishes(this::remainingPublishes);
-	}
-
-	private Disposable remainingPublishes() {
-		return getClient().toRx()
-				.publishes(MqttGlobalPublishFilter.REMAINING, true)
-				.subscribe(this::onRemainingPublish,
-						(ex) -> subscribeToRemainingPublishes(this::remainingPublishes));
+		subscribeToRemainingPublishes(getClient().toRx().publishes(MqttGlobalPublishFilter.REMAINING, true),
+				this::onRemainingPublish);
 	}
 
 	private void onRemainingPublish(Mqtt5Publish mqtt5Publish) {

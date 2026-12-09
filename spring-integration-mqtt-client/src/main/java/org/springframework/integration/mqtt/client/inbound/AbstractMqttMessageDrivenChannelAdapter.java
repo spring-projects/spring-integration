@@ -8,15 +8,16 @@ package org.springframework.integration.mqtt.client.inbound;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
-import io.reactivex.disposables.Disposable;
 import org.jspecify.annotations.Nullable;
+import org.reactivestreams.Publisher;
+import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ApplicationEventPublisherAware;
@@ -73,11 +74,7 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	private volatile boolean cleanSession = true;
 
-	private final Lock remainingPublishesLock = new ReentrantLock();
-
-	private @Nullable Disposable remainingPublishesSubscription;
-
-	private boolean destroyed;
+	private volatile @Nullable Disposable remainingPublishesSubscription;
 
 	protected AbstractMqttMessageDrivenChannelAdapter(ClientManager<T> mqttClientManager) {
 		this.mqttClientManager = mqttClientManager;
@@ -110,17 +107,9 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 
 	@Override
 	public void destroy() {
-		this.remainingPublishesLock.lock();
-		try {
-			this.destroyed = true;
-			Disposable remainingPublishes = this.remainingPublishesSubscription;
-			if (remainingPublishes != null) {
-				remainingPublishes.dispose();
-				this.remainingPublishesSubscription = null;
-			}
-		}
-		finally {
-			this.remainingPublishesLock.unlock();
+		Disposable remainingPublishes = this.remainingPublishesSubscription;
+		if (remainingPublishes != null) {
+			remainingPublishes.dispose();
 		}
 		super.destroy();
 		this.mqttClientManager.removeCallback(this);
@@ -221,22 +210,20 @@ public abstract class AbstractMqttMessageDrivenChannelAdapter<T extends MqttClie
 	}
 
 	/**
-	 * Keep the subscription to the client publishes matched by no subscription flow.
-	 * Such a subscription is cancelled by the client when its session ends, so it is re-established
-	 * by the provided subscriber until this adapter is destroyed.
-	 * @param remainingPublishesSubscriber the subscriber to the remaining publishes of the client.
+	 * Subscribe to the client publishes matched by no subscription flow.
+	 * Such a publishes flow is terminated with an error by the client when its session ends,
+	 * so it is re-subscribed until this adapter is destroyed.
+	 * @param remainingPublishes the remaining publishes of the client.
+	 * @param publishConsumer the consumer for the remaining publishes.
+	 * @param <P> the MQTT publish type.
 	 * @since 7.2.1
 	 */
-	protected void subscribeToRemainingPublishes(Supplier<Disposable> remainingPublishesSubscriber) {
-		this.remainingPublishesLock.lock();
-		try {
-			if (!this.destroyed) {
-				this.remainingPublishesSubscription = remainingPublishesSubscriber.get();
-			}
-		}
-		finally {
-			this.remainingPublishesLock.unlock();
-		}
+	protected <P> void subscribeToRemainingPublishes(Publisher<P> remainingPublishes, Consumer<P> publishConsumer) {
+		this.remainingPublishesSubscription =
+				Flux.from(remainingPublishes)
+						.doOnError((ex) -> logger.debug(ex, "The remaining publishes flow is terminated. Re-subscribing."))
+						.retry()
+						.subscribe(publishConsumer);
 	}
 
 	/**
