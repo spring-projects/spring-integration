@@ -597,13 +597,8 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 			if (messageType == null) {
 				messageType = GenericMessage.class.getName();
 			}
-			try {
-				message = (Message<?>) read(ClassUtils.forName(messageType.toString(),
-						MongoDbMessageStore.this.classLoader), source);
-			}
-			catch (ClassNotFoundException e) {
-				throw new IllegalStateException("failed to load class: " + messageType, e);
-			}
+			Class<?> messageClass = resolveMessageClass(messageType.toString());
+			message = (Message<?>) read(messageClass, source);
 
 			Long groupTimestamp = (Long) sourceMap.get(GROUP_TIMESTAMP_KEY);
 			Long lastModified = (Long) sourceMap.get(GROUP_UPDATE_TIMESTAMP_KEY);
@@ -632,6 +627,26 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 
 			return wrapper;
 
+		}
+
+		/**
+		 * Resolve the class for the provided name and verify that it is a {@link Message}
+		 * before any attempt to map a document into it.
+		 * @param messageType the class name from the stored document.
+		 * @return the resolved {@link Message} class.
+		 */
+		private Class<?> resolveMessageClass(String messageType) {
+			Class<?> messageClass;
+			try {
+				messageClass = ClassUtils.forName(messageType, MongoDbMessageStore.this.classLoader);
+			}
+			catch (ClassNotFoundException ex) {
+				throw new IllegalStateException("failed to load class: " + messageType, ex);
+			}
+			if (!Message.class.isAssignableFrom(messageClass)) {
+				throw new IllegalStateException("The stored message type '" + messageType + "' is not a 'Message'");
+			}
+			return messageClass;
 		}
 
 		@Override
@@ -806,15 +821,10 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 				Bson inputMessageObject = (Bson) source.get("inputMessage");
 				Object inputMessageType = asMap(inputMessageObject).get("_class");
 				Objects.requireNonNull(inputMessageType);
-				try {
-					Class<?> messageClass = ClassUtils.forName(inputMessageType.toString(),
-							MongoDbMessageStore.this.classLoader);
-					inputMessage = (Message<?>) MongoDbMessageStore.this.converter.read(messageClass,
-							inputMessageObject);
-				}
-				catch (Exception e) {
-					throw new IllegalStateException("failed to load class: " + inputMessageType, e);
-				}
+				Class<?> messageClass =
+						MongoDbMessageStore.this.converter.resolveMessageClass(inputMessageType.toString());
+				inputMessage = (Message<?>) MongoDbMessageStore.this.converter.read(messageClass,
+						inputMessageObject);
 			}
 
 			Assert.notNull(inputMessage, "'inputMessage' must not be null");
