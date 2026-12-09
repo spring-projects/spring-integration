@@ -7,6 +7,7 @@ package org.springframework.integration.mongodb.store;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.bson.Document;
@@ -116,11 +117,13 @@ class MongoDbMessageStoreTests extends AbstractMongoDbMessageStoreTests {
 		MONGO_DATABASE_FACTORY.getMongoDatabase()
 				.getCollection("messages")
 				.updateOne(new Document("headers.id", message.getHeaders().getId()),
-						new Document("$set", new Document("_messageType", Foo.class.getName())));
+						new Document("$set", new Document("_messageType", NotMessage.class.getName())));
 
 		assertThatIllegalStateException()
 				.isThrownBy(() -> messageStore.getMessage(message.getHeaders().getId()))
-				.withMessage("The stored message type '" + Foo.class.getName() + "' is not a 'Message'");
+				.withMessage("The stored message type '" + NotMessage.class.getName() + "' is not a 'Message'");
+
+		assertThat(NotMessage.INSTANCES).hasValue(0);
 	}
 
 	@Test
@@ -132,13 +135,15 @@ class MongoDbMessageStoreTests extends AbstractMongoDbMessageStoreTests {
 		MONGO_DATABASE_FACTORY.getMongoDatabase()
 				.getCollection("messages")
 				.updateOne(new Document("headers.id", message.getHeaders().getId()),
-						new Document("$set", new Document("inputMessage._class", Foo.class.getName())));
+						new Document("$set", new Document("inputMessage._class", NotMessage.class.getName())));
 
 		assertThatExceptionOfType(ConversionFailedException.class)
 				.isThrownBy(() -> messageStore.getMessage(message.getHeaders().getId()))
 				.havingCause()
 				.isInstanceOf(IllegalStateException.class)
-				.withMessage("The stored message type '" + Foo.class.getName() + "' is not a 'Message'");
+				.withMessage("The stored message type '" + NotMessage.class.getName() + "' is not a 'Message'");
+
+		assertThat(NotMessage.INSTANCES).hasValue(0);
 	}
 
 	@SuppressWarnings("serial")
@@ -146,6 +151,16 @@ class MongoDbMessageStoreTests extends AbstractMongoDbMessageStoreTests {
 
 		StoreFailureException(String message) {
 			super(message);
+		}
+
+	}
+
+	static class NotMessage {
+
+		static final AtomicInteger INSTANCES = new AtomicInteger();
+
+		NotMessage() {
+			INSTANCES.incrementAndGet();
 		}
 
 	}
