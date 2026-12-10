@@ -92,7 +92,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringJUnitConfig
 @DirtiesContext
-@EmbeddedKafka
+@EmbeddedKafka(brokerPropertiesLocation = "classpath:/kafka-broker.properties")
 public class KafkaDslTests {
 
 	private static final Log log = LogFactory.getLog(KafkaDslTests.class);
