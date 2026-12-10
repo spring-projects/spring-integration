@@ -105,6 +105,7 @@ public class TcpNetConnectionTests implements TestApplicationContextAware {
 		}, null);
 		inboundConnection.setDeserializer(new MapJsonSerializer());
 		MapMessageConverter inConverter = new MapMessageConverter();
+		inConverter.setHeaderNames("transferred");
 		MessageConvertingTcpMessageMapper inMapper = new MessageConvertingTcpMessageMapper(inConverter);
 		inboundConnection.setMapper(inMapper);
 
@@ -115,13 +116,13 @@ public class TcpNetConnectionTests implements TestApplicationContextAware {
 		when(outSocket.getOutputStream()).thenReturn(baos);
 
 		MapMessageConverter outConverter = new MapMessageConverter();
-		outConverter.setHeaderNames("bar");
+		outConverter.setHeaderNames("transferred");
 		MessageConvertingTcpMessageMapper outMapper = new MessageConvertingTcpMessageMapper(outConverter);
 		outboundConnection.setMapper(outMapper);
 		outboundConnection.setSerializer(new MapJsonSerializer());
 
-		Message<String> message = MessageBuilder.withPayload("foo")
-				.setHeader("bar", "baz")
+		Message<String> message = MessageBuilder.withPayload("payload")
+				.setHeader("transferred", "transferredValue")
 				.build();
 		outboundConnection.send(message);
 		PipedOutputStream out = new PipedOutputStream(pipe);
@@ -137,8 +138,8 @@ public class TcpNetConnectionTests implements TestApplicationContextAware {
 		inboundConnection.registerListener(listener);
 		inboundConnection.run();
 		assertThat(inboundMessage.get()).isNotNull();
-		assertThat(inboundMessage.get().getPayload()).isEqualTo("foo");
-		assertThat(inboundMessage.get().getHeaders()).containsEntry("bar", "baz");
+		assertThat(inboundMessage.get().getPayload()).isEqualTo("payload");
+		assertThat(inboundMessage.get().getHeaders()).containsEntry("transferred", "transferredValue");
 	}
 
 	@Test

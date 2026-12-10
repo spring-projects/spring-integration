@@ -80,6 +80,16 @@ This mapper delegates to any `MessageConverter` implementation to convert the me
 Spring Integration provides a `MapMessageConverter`, which allows the specification of a list of headers that are added to a `Map` object, along with the payload.
 The generated Map has two entries: `payload` and `headers`.
 The `headers` entry is itself a `Map` and contains the selected headers.
+The same `headerNames` list also controls which headers are mapped from the `Map` into the message on the receiving side.
+Any other headers sent by the peer are dropped.
+The headers populated by the TCP mapper itself always take precedence over the headers received in the `Map`.
+This includes `ip_connectionId`, `ip_address` and `ip_hostname` and, when `apply-sequence` is `true`, `correlationId` and `sequenceNumber`.
+Do not enable `apply-sequence` on the receiving connection factory if those headers are expected from the peer.
+The same applies to `contentType` when the mapper's `addContentTypeHeader` option is enabled.
+
+IMPORTANT: Starting with version 7.3, `MapMessageConverter` filters inbound headers by default (`filterHeadersInToMessage` is `true`), so only the configured `headerNames` are mapped from the received `Map`.
+Prior to version 7.3, every header received from the peer was mapped, including framework headers such as `replyChannel` and `errorChannel`.
+To restore that behavior, set `filterHeadersInToMessage` to `false`, but only when the peer is trusted.
 
 The second step is to provide a serializer and a deserializer that can convert between a `Map` and some wire format.
 This can be a custom `Serializer` or `Deserializer`, which you typically need if the peer system is not a Spring Integration application.
