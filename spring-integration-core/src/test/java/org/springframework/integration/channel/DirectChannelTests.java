@@ -8,16 +8,23 @@ package org.springframework.integration.channel;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import org.springframework.beans.DirectFieldAccessor;
+import org.springframework.context.Lifecycle;
 import org.springframework.context.support.ClassPathXmlApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.log.LogAccessor;
+import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.dispatcher.RoundRobinLoadBalancingStrategy;
 import org.springframework.integration.dispatcher.UnicastingDispatcher;
 import org.springframework.integration.endpoint.EventDrivenConsumer;
@@ -40,6 +47,7 @@ import static org.mockito.Mockito.when;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Oleksii Fenin
  */
 class DirectChannelTests {
 
@@ -201,6 +209,92 @@ class DirectChannelTests {
 
 		context.close();
 		parentContext.close();
+	}
+
+	@Test
+	void concurrentFirstSendDoesNotResetApplicationRunningState() throws Exception {
+		AtomicReference<Thread> slowThread = new AtomicReference<>();
+		CountDownLatch slowSendInContainsBean = new CountDownLatch(1);
+		CountDownLatch releaseContainsBean = new CountDownLatch(1);
+		CountDownLatch slowSendInIsRunning = new CountDownLatch(1);
+		CountDownLatch releaseIsRunning = new CountDownLatch(1);
+		GenericApplicationContext context = new GenericApplicationContext() {
+
+			@Override
+			public boolean containsBean(String name) {
+				if (Thread.currentThread() == slowThread.get()) {
+					slowSendInContainsBean.countDown();
+					awaitLatch(releaseContainsBean);
+				}
+				return super.containsBean(name);
+			}
+
+		};
+		context.registerBean(IntegrationContextUtils.APPLICATION_RUNNING_CONTROLLER_BEAN_NAME, Lifecycle.class,
+				() -> new Lifecycle() {
+
+					@Override
+					public void start() {
+					}
+
+					@Override
+					public void stop() {
+					}
+
+					@Override
+					public boolean isRunning() {
+						if (Thread.currentThread() == slowThread.get()) {
+							slowSendInIsRunning.countDown();
+							awaitLatch(releaseIsRunning);
+						}
+						return true;
+					}
+
+				});
+		context.refresh();
+		DirectChannel channel = new DirectChannel();
+		channel.setBeanName("testChannel");
+		channel.setBeanFactory(context.getBeanFactory());
+		channel.setApplicationContext(context);
+		channel.afterPropertiesSet();
+		channel.subscribe(message -> {
+		});
+
+		ExecutorService executor = Executors.newSingleThreadExecutor();
+		try {
+			Future<Boolean> slowSend = executor.submit(() -> {
+				slowThread.set(Thread.currentThread());
+				return channel.send(new GenericMessage<>("slow"));
+			});
+			assertThat(slowSendInContainsBean.await(10, TimeUnit.SECONDS)).isTrue();
+
+			assertThat(channel.send(new GenericMessage<>("fast"))).isTrue();
+			assertThat(channel.isApplicationRunning()).isTrue();
+
+			releaseContainsBean.countDown();
+			assertThat(slowSendInIsRunning.await(10, TimeUnit.SECONDS)).isTrue();
+			assertThat(channel.isApplicationRunning()).isTrue();
+
+			releaseIsRunning.countDown();
+			assertThat(slowSend.get(10, TimeUnit.SECONDS)).isTrue();
+			assertThat(channel.isApplicationRunning()).isTrue();
+		}
+		finally {
+			releaseContainsBean.countDown();
+			releaseIsRunning.countDown();
+			executor.shutdownNow();
+			context.close();
+		}
+	}
+
+	private static void awaitLatch(CountDownLatch latch) {
+		try {
+			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(ex);
+		}
 	}
 
 	private static class ThreadNameExtractingTestTarget implements MessageHandler {

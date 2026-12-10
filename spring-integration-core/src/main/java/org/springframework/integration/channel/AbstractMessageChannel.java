@@ -69,6 +69,7 @@ import org.springframework.util.StringUtils;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Christian Tzolov
+ * @author Oleksii Fenin
  */
 @IntegrationManagedResource
 public abstract class AbstractMessageChannel extends IntegrationObjectSupport
@@ -336,28 +337,38 @@ public abstract class AbstractMessageChannel extends IntegrationObjectSupport
 	}
 
 	private void assertApplicationRunning(Message<?> message) {
-		if (!this.applicationRunning) {
+		// Decide on local variables and write the field only when the state changes:
+		// a concurrent first send must not reset it between our write and our check
+		boolean wasRunning = this.applicationRunning;
+		boolean running = wasRunning;
+		Lifecycle controller = this.applicationRunningController;
+		if (!running) {
 			ApplicationContext applicationContext = getApplicationContext();
-			this.applicationRunning =
+			running =
 					applicationContext == null ||
 							!applicationContext.containsBean(
 									IntegrationContextUtils.APPLICATION_RUNNING_CONTROLLER_BEAN_NAME);
 
-			if (!this.applicationRunning) {
+			if (!running) {
 				if (((ConfigurableApplicationContext) applicationContext).isActive()) {
-					this.applicationRunningController =
+					controller =
 							applicationContext.getBean(IntegrationContextUtils.APPLICATION_RUNNING_CONTROLLER_BEAN_NAME,
 									Lifecycle.class);
-					this.applicationRunning = this.applicationRunningController.isRunning();
+					this.applicationRunningController = controller;
+					running = controller.isRunning();
 				}
 			}
 		}
 
-		if (this.applicationRunning && this.applicationRunningController != null) {
-			this.applicationRunning = this.applicationRunningController.isRunning();
+		if (running && controller != null) {
+			running = controller.isRunning();
 		}
 
-		if (!this.applicationRunning) {
+		if (running != wasRunning) {
+			this.applicationRunning = running;
+		}
+
+		if (!running) {
 			throw new MessageDispatchingException(message,
 					"""
 							The application context is not ready (or stopped) to dispatch messages to '%s' channel. \
