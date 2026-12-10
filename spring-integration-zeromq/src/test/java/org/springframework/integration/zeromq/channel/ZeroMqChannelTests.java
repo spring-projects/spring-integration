@@ -253,7 +253,8 @@ public class ZeroMqChannelTests implements TestApplicationContextAware {
 
 	@Test
 	void testPubSubWithCurve() throws InterruptedException {
-		new ZAuth(Z_CONTEXT).configureCurve(ZAuth.CURVE_ALLOW_ANY);
+		ZAuth zAuth = new ZAuth(Z_CONTEXT);
+		zAuth.configureCurve(ZAuth.CURVE_ALLOW_ANY);
 
 		ZMQ.Curve.KeyPair frontendKeyPair = ZMQ.Curve.generateKeyPair();
 		ZMQ.Curve.KeyPair backendKeyPair = ZMQ.Curve.generateKeyPair();
@@ -317,6 +318,8 @@ public class ZeroMqChannelTests implements TestApplicationContextAware {
 		channel.destroy();
 		proxy.stop();
 		proxy.destroy();
+		// Stop the ZAuth actor thread before the shared ZContext is terminated in tearDown()
+		zAuth.close();
 	}
 
 }
