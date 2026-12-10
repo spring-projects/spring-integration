@@ -6,6 +6,7 @@
 package org.springframework.integration.ip.tcp.serializer;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 import org.jspecify.annotations.Nullable;
 
@@ -21,6 +22,7 @@ import org.springframework.core.serializer.Serializer;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 2.0
  *
@@ -72,7 +74,9 @@ public abstract class AbstractByteArraySerializer implements
 	}
 
 	protected void publishEvent(Exception cause, byte[] buffer, int offset) {
-		TcpDeserializationExceptionEvent event = new TcpDeserializationExceptionEvent(this, cause, buffer, offset);
+		byte[] eventBuffer = offset >= 0 ? Arrays.copyOf(buffer, offset) : buffer.clone();
+		TcpDeserializationExceptionEvent event =
+				new TcpDeserializationExceptionEvent(this, cause, eventBuffer, offset);
 		if (this.applicationEventPublisher != null) {
 			this.applicationEventPublisher.publishEvent(event);
 		}

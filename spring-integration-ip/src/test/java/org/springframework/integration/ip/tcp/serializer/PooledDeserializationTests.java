@@ -7,6 +7,8 @@ package org.springframework.integration.ip.tcp.serializer;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.integration.test.util.TestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIOException;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -55,6 +58,29 @@ public class PooledDeserializationTests {
 		assertThat(TestUtils.getPropertyValue(deser, "pool.allocated", Set.class).size()).isEqualTo(1);
 		assertThat(TestUtils.getPropertyValue(deser, "pool.inUse", Set.class).size()).isEqualTo(0);
 		assertThat(TestUtils.getPropertyValue(deser, "pool.allocated", Set.class).iterator().next()).isNotSameAs(bytes);
+	}
+
+	@Test
+	void eventBufferIsNotAffectedByPooledBufferReuse() throws IOException {
+		ByteArrayCrLfSerializer deser = new ByteArrayCrLfSerializer();
+		deser.setPoolSize(1);
+		deser.setMaxMessageSize(5);
+		List<TcpDeserializationExceptionEvent> events = new ArrayList<>();
+		deser.setApplicationEventPublisher(event -> events.add((TcpDeserializationExceptionEvent) event));
+
+		assertThatIOException()
+				.isThrownBy(() -> deser.deserialize(new ByteArrayInputStream("ab".getBytes())));
+		assertThatIOException()
+				.isThrownBy(() -> deser.deserialize(new ByteArrayInputStream("test_test".getBytes())));
+		assertThat(new String(deser.deserialize(new ByteArrayInputStream("xyz\r\n".getBytes()))))
+				.isEqualTo("xyz");
+
+		assertThat(events).hasSize(2);
+		assertThat(events.get(0).getOffset()).isEqualTo(2);
+		assertThat(events.get(0).getBuffer()).isEqualTo("ab".getBytes());
+		assertThat(events.get(1).getOffset()).isEqualTo(5);
+		assertThat(events.get(1).getBuffer()).isEqualTo("test_".getBytes());
+		assertThat(events.get(0).getBuffer()).isNotSameAs(events.get(1).getBuffer());
 	}
 
 }
