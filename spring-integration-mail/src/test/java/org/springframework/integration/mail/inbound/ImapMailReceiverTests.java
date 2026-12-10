@@ -183,7 +183,7 @@ public class ImapMailReceiverTests implements TestApplicationContextAware {
 		ImapMailReceiver receiver =
 				new ImapMailReceiver("imap://user:pw@localhost:" + imapIdleServer.getImap().getPort() + "/INBOX");
 		receiver.setSimpleContent(true);
-		testIdleWithServerGuts(receiver, false, true);
+		testIdleWithServerGuts(receiver, false);
 		assertThat(imapSearches.searches.get(0)).contains("testSIUserFlag");
 	}
 
@@ -193,7 +193,7 @@ public class ImapMailReceiverTests implements TestApplicationContextAware {
 				new ImapMailReceiver("imap://user:pw@localhost:" + imapIdleServer.getImap().getPort() + "/INBOX");
 		receiver.setSimpleContent(true);
 		receiver.setHeaderMapper(new DefaultMailHeaderMapper());
-		testIdleWithServerGuts(receiver, true, true);
+		testIdleWithServerGuts(receiver, true);
 	}
 
 	@RetryingTest(10)
@@ -869,10 +869,6 @@ public class ImapMailReceiverTests implements TestApplicationContextAware {
 	}
 
 	private void testIdleWithServerGuts(ImapMailReceiver receiver, boolean mapped) throws Exception {
-		testIdleWithServerGuts(receiver, mapped, false);
-	}
-
-	private void testIdleWithServerGuts(ImapMailReceiver receiver, boolean mapped, boolean simple) throws Exception {
 		receiver.setMaxFetchSize(1);
 		receiver.setShouldDeleteMessages(false);
 		receiver.setShouldMarkMessagesAsRead(true);
@@ -899,14 +895,7 @@ public class ImapMailReceiverTests implements TestApplicationContextAware {
 			assertThat(received).isNotNull();
 			assertThat(received.getPayload().getReceivedDate()).isNotNull();
 			assertThat(received.getPayload().getLineCount() > -1).isTrue();
-			if (simple) {
-				assertThat(received.getPayload().getContent())
-						.isEqualTo("foo\r\n");
-			}
-			else {
-				assertThat(received.getPayload().getContent())
-						.isEqualTo("foo");
-			}
+			assertThat(received.getPayload().getContent()).isEqualTo("foo\r\n");
 		}
 		else {
 			org.springframework.messaging.Message<?> received = channel.receive(20000);
@@ -922,12 +911,7 @@ public class ImapMailReceiverTests implements TestApplicationContextAware {
 			assertThat(Arrays.toString(headers.get(MailHeaders.CC, String[].class))).isEqualTo("[a@b, c@d]");
 			assertThat(Arrays.toString(headers.get(MailHeaders.BCC, String[].class))).isEqualTo("[e@f, g@h]");
 			assertThat(headers.get(MailHeaders.SUBJECT)).isEqualTo("Test Email");
-			if (simple) {
-				assertThat(received.getPayload()).isEqualTo("foo\r\n");
-			}
-			else {
-				assertThat(received.getPayload()).isEqualTo("foo");
-			}
+			assertThat(received.getPayload()).isEqualTo("foo\r\n");
 		}
 		user.deliver(GreenMailUtil.createTextEmail("Foo <foo@bar>", "Bar <bar@baz>", "subject", "body\r\n",
 				imapIdleServer.getImap().getServerSetup()));
