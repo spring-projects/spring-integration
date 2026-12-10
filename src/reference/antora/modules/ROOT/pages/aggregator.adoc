@@ -371,7 +371,7 @@ The following example shows an example of an aggregator:
 
 [source,xml]
 ----
-<channel id="inputChannel"/>
+<int:channel id="inputChannel"/>
 
 <int:aggregator id="myAggregator"                          <1>
         auto-startup="true"                                <2>
@@ -404,9 +404,9 @@ The following example shows an example of an aggregator:
         expire-groups-upon-timeout="true"                  <23>
 
         scheduler="taskScheduler" >                        <24>
-            <expire-transactional/>                        <25>
-            <expire-advice-chain/>                         <26>
-</aggregator>
+            <int:expire-transactional/>                    <25>
+            <int:expire-advice-chain/>                     <26>
+</int:aggregator>
 
 <int:channel id="outputChannel"/>
 

@@ -55,8 +55,8 @@ The following example shows a resequencer configuration:
 
   group-timeout="60000"  <17>
   group-timeout-expression="size() ge 2 ? 100 : -1"  <18>
-  scheduler="taskScheduler" />  <19>
-  expire-group-upon-timeout="false" />  <20>
+  scheduler="taskScheduler"  <19>
+  expire-groups-upon-timeout="false" />  <20>
 ----
 
 <1> The id of the resequencer is optional.

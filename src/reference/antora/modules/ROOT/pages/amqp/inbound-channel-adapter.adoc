@@ -88,7 +88,7 @@ XML::
                                   transaction-attribute=""        <23>
                                   transaction-manager=""          <24>
                                   batch-size=""                   <25>
-                                  consumers-per-queue             <26>
+                                  consumers-per-queue=""          <26>
                                   batch-mode="MESSAGES"/>         <27>
 ----
 ======

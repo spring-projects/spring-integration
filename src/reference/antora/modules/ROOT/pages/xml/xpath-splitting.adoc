@@ -40,8 +40,8 @@ XPath splitter namespace support lets you create a message endpoint with an inpu
                        input-channel="orderChannel"
                        output-channel="orderItemsChannel"
                        create-documents="true">
-    <int-xml:xpath-expression expression="/order/items"/>
     <int:poller fixed-rate="2000"/>
+    <int-xml:xpath-expression expression="/order/items"/>
 </int-xml:xpath-splitter>
 ----
 

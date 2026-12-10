@@ -44,7 +44,7 @@ The header enricher also provides helpful sub-elements to set well-known header 
     <int:reply-channel ref="quoteReplyChannel"/>
     <int:correlation-id value="123"/>
     <int:priority value="HIGHEST"/>
-    <routing-slip value="channel1; routingSlipRoutingStrategy; request.headers[myRoutingSlipChannel]"/>
+    <int:routing-slip value="channel1; routingSlipRoutingStrategy; request.headers[myRoutingSlipChannel]"/>
     <int:header name="bar" ref="someBean"/>
 </int:header-enricher>
 ----

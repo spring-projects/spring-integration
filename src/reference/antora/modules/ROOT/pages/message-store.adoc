@@ -21,7 +21,7 @@ The following pair of examples show how to add a reference to a message store fo
 ----
 <int:channel id="myQueueChannel">
     <int:queue message-store="refToMessageStore"/>
-<int:channel>
+</int:channel>
 ----
 
 .Aggregator

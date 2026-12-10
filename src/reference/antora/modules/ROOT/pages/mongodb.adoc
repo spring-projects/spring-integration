@@ -172,7 +172,7 @@ The following example configures a `MongoDbMessageStore` to use a `QueueChannel`
 
 <int:channel id="somePersistentQueueChannel">
     <int:queue message-store="mongoDbMessageStore"/>
-<int:channel>
+</int:channel>
 
 <int:aggregator input-channel="inputChannel" output-channel="outputChannel"
          message-store="mongoDbMessageStore"/>

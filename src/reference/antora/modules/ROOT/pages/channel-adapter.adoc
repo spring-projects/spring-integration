@@ -80,7 +80,7 @@ XML::
 
 <int:inbound-channel-adapter ref="source2" method="method2" channel="channel2">
     <int:poller cron="30 * 9-17 * * MON-FRI"/>
-</int:channel-adapter>
+</int:inbound-channel-adapter>
 ----
 ======
 

@@ -88,7 +88,7 @@ XML::
                            requires-reply=""                  <9>
                            routing-key=""                     <10>
                            routing-key-expression=""          <11>
-                           default-delivery-mode""            <12>
+                           default-delivery-mode=""           <12>
                            confirm-correlation-expression=""  <13>
                            confirm-ack-channel=""             <14>
                            confirm-nack-channel=""            <15>

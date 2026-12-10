@@ -536,7 +536,7 @@ The following example shows a reply listener with default attributes:
         request-channel="outboundJmsRequests"
         reply-channel="jmsReplies">
     <int-jms:reply-listener />
-</int-jms-outbound-gateway>
+</int-jms:outbound-gateway>
 ----
 
 The listener is very lightweight, and we anticipate that, in most cases, you need only a single consumer.
