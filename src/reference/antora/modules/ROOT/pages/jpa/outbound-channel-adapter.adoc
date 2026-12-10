@@ -15,7 +15,7 @@ The following XML configures the outbound channel adapter to persist an entity t
 <int-jpa:outbound-channel-adapter channel="entityTypeChannel"               <1>
     entity-class="org.springframework.integration.jpa.test.entity.Student"  <2>
     persist-mode="PERSIST"                                                  <3>
-    entity-manager="em"/ >                                                  <4>
+    entity-manager="em"/>                                                   <4>
 ----
 
 <1> The channel over which a valid JPA entity is sent to the JPA outbound channel adapter.
@@ -195,7 +195,7 @@ The following listing shows all the attributes that you can set on an outbound c
   flush="true"   <13>
   flush-size="10"   <14>
   clear-on-flush="true"   <15>
-  use-payload-as-parameter-source="true"   <16>
+  use-payload-as-parameter-source="true">  <16>
 	<int:poller/>
 	<int-jpa:transactional/>    <17>
 	<int-jpa:parameter/>    <18>

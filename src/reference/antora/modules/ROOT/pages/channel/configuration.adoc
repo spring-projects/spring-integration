@@ -104,7 +104,7 @@ XML::
 ----
 <int:channel id="failFastChannel">
     <int:dispatcher failover="false"/>
-</channel>
+</int:channel>
 
 <int:channel id="channelWithFixedOrderSequenceFailover">
     <int:dispatcher load-balancer="none"/>
@@ -282,7 +282,7 @@ XML::
 [source, xml, role="secondary"]
 ----
 <int:channel id="queueChannel">
-    <queue capacity="25"/>
+    <int:queue capacity="25"/>
 </int:channel>
 ----
 ======
@@ -602,7 +602,7 @@ XML::
 +
 [source, xml, role="secondary"]
 ----
-<int:channel id="rendezvousChannel"/>
+<int:channel id="rendezvousChannel">
     <int:rendezvous-queue/>
 </int:channel>
 ----

@@ -73,7 +73,7 @@ The following example shows a client connection factory that uses `java.net.Sock
     port="1234"
     single-use="true"
     so-timeout="10000"
-    using-nio=true/>
+    using-nio="true"/>
 ----
 
 Starting with version 5.2, the client connection factories support the property `connectTimeout`, specified in seconds, which defaults to 60.

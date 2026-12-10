@@ -120,8 +120,8 @@ The following example uses a custom filter implementation:
     channel="ftpChannel"
     session-factory="ftpSessionFactory"
     filter="customFilter"
-    local-directory="file:/my_transfers">
-    remote-directory="some/remote/path"
+    local-directory="file:/my_transfers"
+    remote-directory="some/remote/path">
     <int:poller fixed-rate="1000"/>
 </int-ftp:inbound-channel-adapter>
 

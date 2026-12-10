@@ -142,7 +142,7 @@ However, if the custom filter implementation is scoped to a single `<filter>` el
 ----
 <int:filter method="someMethod" input-channel="inChannel" output-channel="outChannel">
   <beans:bean class="org.foo.MyCustomFilter"/>
-</filter>
+</int:filter>
 ----
 
 NOTE: Using both the `ref` attribute and an inner handler definition in the same `<filter>` configuration is not allowed, as it creates an ambiguous condition and throws an exception.

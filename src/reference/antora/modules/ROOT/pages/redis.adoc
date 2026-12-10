@@ -622,7 +622,7 @@ The following example defines a Redis message store and uses it in a channel wit
 
 <int:channel id="somePersistentQueueChannel">
     <int:queue message-store="redisMessageStore"/>
-<int:channel>
+</int:channel>
 ----
 
 The keys used to store the data have the form: `<storeBeanName>:<channelId>` (in the preceding example, `redisMessageStore:somePersistentQueueChannel`).

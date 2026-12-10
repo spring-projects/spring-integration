@@ -247,7 +247,7 @@ The following listing calls out the attributes that matter for a stored procedur
                                    ignore-column-meta-data="false"
                                    is-function="false"
                                    skip-undeclared-results=""                    <2>
-                                   return-value-required="false"                 <3>
+                                   return-value-required="false">                <3>
     <int:poller/>
     <int-jdbc:sql-parameter-definition name="" direction="IN"
                                                type="STRING"
@@ -329,6 +329,7 @@ The following listing calls out the attributes that matter for a stored procedur
 <int-jdbc:parameter name="" type="" value=""/>
 <int-jdbc:parameter name="" expression=""/>
 <int-jdbc:returning-resultset name="" row-mapper="" />
+</int-jdbc:stored-proc-outbound-gateway>
 ----
 
 <1> The receiving message channel of this endpoint.

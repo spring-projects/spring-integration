@@ -507,7 +507,7 @@ The following example creates a native adapter with '-F -n +0' options (meaning 
 	channel="input"
 	native-options="-F -n +0"
 	task-executor="exec"
-	file-delay=10000
+	file-delay="10000"
 	file="/tmp/foo"/>
 ----
 
