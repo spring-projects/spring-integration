@@ -5,7 +5,10 @@
 
 package org.springframework.integration.router;
 
+import java.time.Duration;
+
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +32,7 @@ import static org.assertj.core.api.Assertions.fail;
  * @author Mark Fisher
  * @author Oleg Zhurakousky
  * @author Artem Bilan
+ * @author Glenn Renfro
  */
 public class ErrorMessageExceptionTypeRouterTests implements TestApplicationContextAware {
 
@@ -263,6 +267,28 @@ public class ErrorMessageExceptionTypeRouterTests implements TestApplicationCont
 				.handleMessage(new GenericMessage<>(new NullPointerException()));
 		assertThat(ctx.getBean("channel", PollableChannel.class).receive(0)).isNotNull();
 		ctx.close();
+	}
+
+	@Test
+	void circularCauseChainRoutesToMostSpecificCause() {
+		IllegalArgumentException illegalArgument = new IllegalArgumentException("bad argument");
+		RuntimeException runtime = new RuntimeException("loop", illegalArgument);
+		illegalArgument.initCause(runtime);
+		MessageHandlingException error =
+				new MessageHandlingException(new GenericMessage<>("test"), "failed", runtime);
+		ErrorMessageExceptionTypeRouter router = new ErrorMessageExceptionTypeRouter();
+		router.setBeanFactory(this.context);
+		router.setApplicationContext(this.context);
+		router.setChannelMapping(RuntimeException.class.getName(), "runtimeExceptionChannel");
+		router.setChannelMapping(IllegalArgumentException.class.getName(), "illegalArgumentChannel");
+		router.setDefaultOutputChannel(this.defaultChannel);
+		router.afterPropertiesSet();
+
+		Assertions.assertTimeoutPreemptively(Duration.ofSeconds(10), () -> router.handleMessage(new ErrorMessage(error)));
+
+		assertThat(this.illegalArgumentChannel.receive(1000)).isNotNull();
+		assertThat(this.runtimeExceptionChannel.receive(0)).isNull();
+		assertThat(this.defaultChannel.receive(0)).isNull();
 	}
 
 	public static class Config {
