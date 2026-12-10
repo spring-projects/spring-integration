@@ -248,7 +248,8 @@ If the `TransformerFactory` does not support this property, the setting is skipp
 To use a different setting, create the `Templates` with your own `TransformerFactory` and provide it with the `xsl-templates` attribute (or the `Templates`-based constructor).
 
 IMPORTANT: The values of the headers matched by `xslt-param-headers` are passed to the stylesheet as is.
-Take this into account when the stylesheet uses such a parameter as a URI, for example, in the `document()` function.
+Treat these values as untrusted input when they come from outside the application, and do not let them influence the resources the stylesheet loads.
+Map only headers from trusted sources, validate their values before the transformer, or use `xsl-templates` with a more restrictive `TransformerFactory`.
 
 [[xml-using-result-transformers-namespace]]
 == Namespace Configuration and Result Transformers

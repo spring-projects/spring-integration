@@ -183,6 +183,7 @@ A `StAXSource` can be converted only once, because the conversion consumes its r
 See xref:xml/xpath-routing.adoc#xpath-routing-converter[XML Payload Converter] for more information.
 
 NOTE: The headers matched by the `xslt-param-headers` of an XSLT transformer are passed to the stylesheet as XSLT parameters.
+Map only headers from trusted sources or validate their values before the transformer.
 See xref:xml/transformation.adoc#xslt-stylesheet-uri-access[Stylesheet URI Access] for more information.
 
 [[sensitive-metadata]]
