@@ -332,32 +332,36 @@ public abstract class AbstractMessageChannel extends IntegrationObjectSupport
 	}
 
 	protected boolean isApplicationRunning() {
-		return this.applicationRunning;
+		Lifecycle controller = this.applicationRunningController;
+		return controller != null ? controller.isRunning() : this.applicationRunning;
 	}
 
 	private void assertApplicationRunning(Message<?> message) {
-		if (!this.applicationRunning) {
+		// Decide only on local state: concurrent senders may overwrite the shared fields at any time.
+		boolean running = this.applicationRunning;
+		Lifecycle controller = this.applicationRunningController;
+		if (!running) {
 			ApplicationContext applicationContext = getApplicationContext();
-			this.applicationRunning =
+			running =
 					applicationContext == null ||
 							!applicationContext.containsBean(
 									IntegrationContextUtils.APPLICATION_RUNNING_CONTROLLER_BEAN_NAME);
 
-			if (!this.applicationRunning) {
-				if (((ConfigurableApplicationContext) applicationContext).isActive()) {
-					this.applicationRunningController =
-							applicationContext.getBean(IntegrationContextUtils.APPLICATION_RUNNING_CONTROLLER_BEAN_NAME,
-									Lifecycle.class);
-					this.applicationRunning = this.applicationRunningController.isRunning();
-				}
+			if (!running && ((ConfigurableApplicationContext) applicationContext).isActive()) {
+				controller =
+						applicationContext.getBean(IntegrationContextUtils.APPLICATION_RUNNING_CONTROLLER_BEAN_NAME,
+								Lifecycle.class);
+				this.applicationRunningController = controller;
 			}
 		}
 
-		if (this.applicationRunning && this.applicationRunningController != null) {
-			this.applicationRunning = this.applicationRunningController.isRunning();
+		if (controller != null) {
+			running = controller.isRunning();
 		}
 
-		if (!this.applicationRunning) {
+		this.applicationRunning = running;
+
+		if (!running) {
 			throw new MessageDispatchingException(message,
 					"""
 							The application context is not ready (or stopped) to dispatch messages to '%s' channel. \
