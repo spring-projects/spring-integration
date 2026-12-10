@@ -130,6 +130,18 @@ Both adapters populate the following headers from `org.springframework.integrati
 
 Received headers are distinct from outbound `TOPIC`, `QOS`, and `RETAINED` headers so forwarding a message does not implicitly reuse its received publishing options.
 
+[[mqtt-client-persistent-session]]
+==== Persistent Sessions
+
+Starting with version 7.2.1, the inbound adapters do not unsubscribe when stopped if the session is persistent: `cleanSession(false)` for MQTT v3 or `cleanStart(false)` for MQTT v5 in the `Mqtt3Connect` or `Mqtt5Connect` of the client manager.
+This way the broker keeps queuing QoS 1 and 2 messages for the subscriptions while the application is offline.
+For MQTT v5, the `sessionExpiryInterval` of the `Mqtt5Connect` must also be greater than `0`, otherwise the broker discards the session on disconnect.
+The broker sends the queued messages right after the client is connected, before the adapter has subscribed in that client.
+The adapter handles them with the HiveMQ `MqttGlobalPublishFilter.REMAINING` publishes registered when the adapter is initialized.
+Such publishes are acknowledged only after they have been sent to the output channel (or according to the manual acknowledgment, if enabled).
+Publishes for topics not matching the adapter subscriptions are acknowledged without processing.
+Since the subscriptions are kept, a stopped adapter still receives messages while its client manager stays connected.
+
 [[mqtt-client-manual-acks]]
 ==== Manual Acknowledgment
 

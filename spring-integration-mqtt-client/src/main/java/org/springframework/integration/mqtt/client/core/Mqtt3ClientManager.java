@@ -16,6 +16,7 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  * A client manager implementation for MQTT v3 protocol.
  *
  * @author Jiandong Ma
+ * @author Artem Bilan
  *
  * @since 7.2
  */
@@ -43,6 +44,15 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 	 */
 	public void setMqttConnect(Mqtt3Connect mqttConnect) {
 		this.mqttConnect = mqttConnect;
+	}
+
+	/**
+	 * Return the Connect message.
+	 * @return the mqttConnect
+	 * @since 7.2.1
+	 */
+	public Mqtt3Connect getMqttConnect() {
+		return this.mqttConnect;
 	}
 
 	@Override
