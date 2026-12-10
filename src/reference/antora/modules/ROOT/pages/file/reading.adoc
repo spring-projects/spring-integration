@@ -58,7 +58,7 @@ The following example configures a `FileReadingMessageSource` with a filter:
 ----
 <bean id="pollableFileSource"
     class="org.springframework.integration.file.inbound.FileReadingMessageSource"
-    p:inputDirectory="${input.directory}"
+    p:directory="${input.directory}"
     p:filter-ref="customFilterBean"/>
 ----
 
@@ -72,7 +72,7 @@ The `CompositeFileListFilter` enables the composition, as the following example 
 ----
 <bean id="pollableFileSource"
     class="org.springframework.integration.file.inbound.FileReadingMessageSource"
-    p:inputDirectory="${input.directory}"
+    p:directory="${input.directory}"
     p:filter-ref="compositeFilter"/>
 
 <bean id="compositeFilter"

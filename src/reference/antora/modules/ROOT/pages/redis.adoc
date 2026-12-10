@@ -654,7 +654,7 @@ The following example shows how to declare such a bean:
 
 [source,xml]
 ----
-<bean name="metadataStore" class="o.s.i.redis.store.metadata.RedisMetadataStore">
+<bean name="metadataStore" class="o.s.i.redis.metadata.RedisMetadataStore">
     <constructor-arg name="connectionFactory" ref="redisConnectionFactory"/>
 </bean>
 ----
