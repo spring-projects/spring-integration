@@ -107,6 +107,7 @@ import static org.mockito.Mockito.verify;
  *
  */
 @EmbeddedKafka(controlledShutdown = true,
+		brokerPropertiesLocation = "classpath:/kafka-broker.properties",
 		partitions = 1,
 		topics = {MessageDrivenAdapterTests.topic1,
 				MessageDrivenAdapterTests.topic2,
