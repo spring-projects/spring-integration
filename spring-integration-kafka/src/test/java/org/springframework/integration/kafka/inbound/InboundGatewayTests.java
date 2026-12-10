@@ -70,6 +70,7 @@ import static org.springframework.kafka.test.assertj.KafkaConditions.value;
  *
  */
 @EmbeddedKafka(controlledShutdown = true,
+		brokerPropertiesLocation = "classpath:/kafka-broker.properties",
 		topics = {InboundGatewayTests.topic1,
 				InboundGatewayTests.topic2,
 				InboundGatewayTests.topic3,

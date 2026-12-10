@@ -63,7 +63,7 @@ import java.util.stream.Stream
 
 @SpringJUnitConfig
 @DirtiesContext
-@EmbeddedKafka
+@EmbeddedKafka(brokerPropertiesLocation = "classpath:/kafka-broker.properties")
 class KafkaDslKotlinTests {
 
 	companion object {
