@@ -778,8 +778,7 @@ public abstract class AbstractConnectionFactory extends IntegrationObjectSupport
 					}
 				}
 				if (!delayed) {
-					if (key.channel().isOpen()) {
-						key.interestOps(SelectionKey.OP_READ);
+					if (registerReadInterest(key)) {
 						selector.wakeup();
 					}
 					else {
@@ -791,6 +790,26 @@ public abstract class AbstractConnectionFactory extends IntegrationObjectSupport
 		catch (@SuppressWarnings(UNUSED) RejectedExecutionException e) {
 			delayRead(selector, now, key);
 		}
+	}
+
+	/**
+	 * Re-register an interest in read for the key if its channel is still open.
+	 * The channel might be closed concurrently (e.g., by the assembler thread after a deserialization error),
+	 * so the key might be cancelled between the {@code isOpen()} check and the {@code interestOps()} call.
+	 * @param key the selection key.
+	 * @return true if the interest is registered; false if the channel is closed or the key is cancelled.
+	 */
+	private static boolean registerReadInterest(SelectionKey key) {
+		try {
+			if (key.channel().isOpen()) {
+				key.interestOps(SelectionKey.OP_READ);
+				return true;
+			}
+		}
+		catch (@SuppressWarnings(UNUSED) CancelledKeyException ex) {
+			// The channel has been closed concurrently
+		}
+		return false;
 	}
 
 	private void keyAcceptable(final Selector selector, @Nullable ServerSocketChannel server, final long now) {
@@ -829,8 +848,7 @@ public abstract class AbstractConnectionFactory extends IntegrationObjectSupport
 			while (!this.delayedReads.isEmpty()) {
 				if (this.delayedReads.peek().failedAt + this.readDelay < now) {
 					PendingIO pendingRead = this.delayedReads.take();
-					if (pendingRead.key.channel().isOpen()) {
-						pendingRead.key.interestOps(SelectionKey.OP_READ);
+					if (registerReadInterest(pendingRead.key)) {
 						wakeSelector = true;
 						logger.debug(() -> "Rescheduling delayed read for " +
 								((TcpNioConnection) pendingRead.key.attachment()).getConnectionId());
