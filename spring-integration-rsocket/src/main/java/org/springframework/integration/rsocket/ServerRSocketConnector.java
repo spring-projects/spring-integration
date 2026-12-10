@@ -33,6 +33,7 @@ import org.springframework.util.MimeType;
  * A server {@link AbstractRSocketConnector} extension to accept and manage client RSocket connections.
  *
  * @author Artem Bilan
+ * @author Seonwoo Jung
  *
  * @since 5.2
  *
@@ -105,7 +106,9 @@ public class ServerRSocketConnector extends AbstractRSocketConnector implements 
 
 	/**
 	 * Configure a strategy to determine a key for the client {@link RSocketRequester} connected.
-	 * Defaults to the {@code destination} to which a client is connected.
+	 * Defaults to the connection setup data converted to a {@link String} with the UTF-8 charset.
+	 * The function must not return {@code null}.
+	 * The mapped {@link RSocketRequester} is removed when its connection is closed.
 	 * @param clientRSocketKeyStrategy the {@link BiFunction} to determine a key for client {@link RSocketRequester}s.
 	 */
 	public void setClientRSocketKeyStrategy(BiFunction<Map<String, Object>,
