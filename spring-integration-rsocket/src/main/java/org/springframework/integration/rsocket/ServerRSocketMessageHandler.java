@@ -8,10 +8,11 @@ package org.springframework.integration.rsocket;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 
+import io.rsocket.RSocket;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.aot.hint.annotation.Reflective;
@@ -44,6 +45,7 @@ import org.springframework.util.ReflectionUtils;
  * functionality.
  *
  * @author Artem Bilan
+ * @author Seonwoo Jung
  *
  * @since 5.2.1
  */
@@ -54,7 +56,7 @@ public class ServerRSocketMessageHandler extends IntegrationRSocketMessageHandle
 	private static final Method HANDLE_CONNECTION_SETUP_METHOD =
 			ReflectionUtils.findMethod(ServerRSocketMessageHandler.class, "handleConnectionSetup", Message.class);
 
-	private final Map<Object, RSocketRequester> clientRSocketRequesters = new HashMap<>();
+	private final Map<Object, RSocketRequester> clientRSocketRequesters = new ConcurrentHashMap<>();
 
 	private BiFunction<Map<String, Object>, DataBuffer, Object> clientRSocketKeyStrategy =
 			(headers, data) -> data.toString(StandardCharsets.UTF_8);
@@ -87,7 +89,9 @@ public class ServerRSocketMessageHandler extends IntegrationRSocketMessageHandle
 
 	/**
 	 * Configure a {@link BiFunction} to extract a key for mapping connected {@link RSocketRequester}s.
-	 * Defaults to the {@code destination} a client is connected.
+	 * Defaults to the connection setup data converted to a {@link String} with the UTF-8 charset.
+	 * The function must not return {@code null}.
+	 * The mapped {@link RSocketRequester} is removed when its connection is closed.
 	 * @param clientRSocketKeyStrategy the {@link BiFunction} to use.
 	 */
 	public void setClientRSocketKeyStrategy(
@@ -137,7 +141,14 @@ public class ServerRSocketMessageHandler extends IntegrationRSocketMessageHandle
 				messageHeaders.get(RSocketRequesterMethodArgumentResolver.RSOCKET_REQUESTER_HEADER,
 						RSocketRequester.class);
 		Assert.notNull(rsocketRequester, "'rsocketRequester' can not be null");
-		this.clientRSocketRequesters.put(rsocketRequesterKey, rsocketRequester);
+		Assert.state(rsocketRequesterKey != null,
+				"The 'clientRSocketKeyStrategy' must not return null for the connection setup: " + messageHeaders);
+		RSocketRequester replacedRequester = this.clientRSocketRequesters.put(rsocketRequesterKey, rsocketRequester);
+		if (replacedRequester != null && replacedRequester != rsocketRequester && logger.isInfoEnabled()) {
+			logger.info("The RSocketRequester for key [" + rsocketRequesterKey + "] has been replaced " +
+					"by the newly connected one.");
+		}
+		removeOnClose(rsocketRequesterKey, rsocketRequester);
 		RSocketConnectedEvent rSocketConnectedEvent =
 				new RSocketConnectedEvent(this, messageHeaders, dataBuffer, rsocketRequester); // NOSONAR
 		if (this.applicationEventPublisher != null) {
@@ -147,6 +158,16 @@ public class ServerRSocketMessageHandler extends IntegrationRSocketMessageHandle
 			if (logger.isInfoEnabled()) {
 				logger.info("The RSocket has been connected: " + rSocketConnectedEvent);
 			}
+		}
+	}
+
+	private void removeOnClose(Object rsocketRequesterKey, RSocketRequester rsocketRequester) {
+		RSocket rsocket = rsocketRequester.rsocket();
+		if (rsocket != null) {
+			rsocket.onClose()
+					.onErrorComplete()
+					.doFinally((signal) -> this.clientRSocketRequesters.remove(rsocketRequesterKey, rsocketRequester))
+					.subscribe();
 		}
 	}
 
