@@ -50,11 +50,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringJUnitConfig
 @DirtiesContext
 @EmbeddedKafka(
+		brokerPropertiesLocation = "classpath:/kafka-broker.properties",
 		topics = KafkaShareDslTests.TEST_TOPIC,
 		partitions = 1,
 		brokerProperties = {
 				"share.coordinator.state.topic.replication.factor=1",
-				"share.coordinator.state.topic.min.isr=1"
+				"share.coordinator.state.topic.min.isr=1",
+				"share.coordinator.state.topic.num.partitions=1",
+				"group.share.min.heartbeat.interval.ms=500",
+				"group.share.heartbeat.interval.ms=500"
 		})
 public class KafkaShareDslTests {
 

@@ -61,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
  * @since 7.2
  */
 @EmbeddedKafka(
+		brokerPropertiesLocation = "classpath:/kafka-broker.properties",
 		topics = {
 				ShareMessageDrivenAdapterTests.EXPLICIT_TOPIC,
 				ShareMessageDrivenAdapterTests.MANUAL_TOPIC,
@@ -75,7 +76,6 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 				"share.coordinator.state.topic.replication.factor=1",
 				"share.coordinator.state.topic.min.isr=1",
 				"share.coordinator.state.topic.num.partitions=1",
-				"offsets.topic.num.partitions=1",
 				"group.share.min.heartbeat.interval.ms=500",
 				"group.share.heartbeat.interval.ms=500"
 		})
