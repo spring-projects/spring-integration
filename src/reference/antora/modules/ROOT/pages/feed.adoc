@@ -130,6 +130,23 @@ If the feed has no date either, no entries are emitted.
 
 If you need to suppress these duplicates, use an xref:handler-advice/idempotent-receiver.adoc[Idempotent Receiver] downstream, keyed by `SyndEntry.getUri()` or another stable entry identifier.
 
+[[future-dated-entries]]
+=== Future-dated Entries
+
+Starting with version 7.3, entries dated later than the current time plus a tolerance are not emitted and do not advance the stored timestamp.
+A `WARN` message is logged for each such entry, and it is emitted once its date is within the tolerance.
+This prevents a single entry with a far-future date from suppressing all subsequent entries.
+An entry dated within the tolerance is still emitted and advances the stored timestamp, so entries published later but dated earlier than it are not emitted; a smaller tolerance narrows this window.
+The tolerance defaults to one day and can be changed by using `FeedEntryMessageSource.setFutureDateTolerance(Duration)`, the `futureDateTolerance(Duration)` option of the Java DSL, or the `future-date-tolerance` XML attribute, which accepts an ISO-8601 duration such as `PT12H`.
+A very large tolerance, such as `ChronoUnit.FOREVER.getDuration()`, effectively disables this check.
+
+IMPORTANT: The adapter otherwise trusts the dates provided by the configured feed.
+Only consume feeds from trusted sources and use HTTPS for remote feed URLs.
+A timestamp persisted by an earlier version may already be in the future; in that case, a `WARN` message is logged on startup, and entries dated not later than that timestamp are not emitted.
+To reset the state, stop the application (and any other application sharing the same `MetadataStore` and `metadataKey`), remove the `metadataKey` entry from the `MetadataStore`, and start it again.
+The stored timestamp is read only when the application starts, so removing the entry while it runs has no effect.
+After the reset, all entries currently in the feed are emitted again.
+
 [[other-options]]
 == Other Options
 

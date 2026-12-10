@@ -7,6 +7,7 @@ package org.springframework.integration.feed.dsl;
 
 import java.io.File;
 import java.io.FileReader;
+import java.time.Duration;
 import java.util.Properties;
 
 import com.rometools.rome.feed.synd.SyndEntry;
@@ -20,8 +21,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 import org.springframework.integration.config.EnableIntegration;
 import org.springframework.integration.dsl.IntegrationFlow;
+import org.springframework.integration.endpoint.SourcePollingChannelAdapter;
 import org.springframework.integration.metadata.MetadataStore;
 import org.springframework.integration.metadata.PropertiesPersistingMetadataStore;
+import org.springframework.integration.test.util.TestUtils;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.PollableChannel;
 import org.springframework.test.annotation.DirtiesContext;
@@ -31,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 5.0
  */
@@ -46,6 +50,9 @@ public class FeedDslTests {
 
 	@Autowired
 	private PropertiesPersistingMetadataStore metadataStore;
+
+	@Autowired
+	private SourcePollingChannelAdapter feedAdapter;
 
 	@Test
 	@SuppressWarnings("unchecked")
@@ -76,6 +83,12 @@ public class FeedDslTests {
 		metadataStoreFile.close();
 	}
 
+	@Test
+	void futureDateToleranceIsPropagated() {
+		assertThat(TestUtils.<Duration>getPropertyValue(this.feedAdapter, "source.futureDateTolerance"))
+				.isEqualTo(Duration.ofHours(12));
+	}
+
 	@Configuration
 	@EnableIntegration
 	public static class ContextConfiguration {
@@ -95,7 +108,8 @@ public class FeedDslTests {
 			return IntegrationFlow
 					.from(Feed.inboundAdapter(this.feedResource, "feedTest")
 									.metadataStore(metadataStore())
-									.preserveWireFeed(true),
+									.preserveWireFeed(true)
+									.futureDateTolerance(Duration.ofHours(12)),
 							e -> e.poller(p -> p.fixedDelay(100)))
 					.channel(c -> c.queue("entries"))
 					.get();
