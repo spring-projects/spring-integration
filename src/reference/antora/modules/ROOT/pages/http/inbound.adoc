@@ -94,11 +94,15 @@ The following example configures a gateway to serve as a Spring MVC Controller w
   <property name="requestChannel" ref="httpRequestChannel" />
   <property name="replyChannel" ref="httpReplyChannel" />
   <property name="viewName" value="jsonView" />
-  <property name="supportedMethodNames" >
-    <list>
-      <value>GET</value>
-      <value>DELETE</value>
-    </list>
+  <property name="requestMapping">
+    <bean class="org.springframework.integration.http.inbound.RequestMapping">
+      <property name="methodNames">
+        <list>
+          <value>GET</value>
+          <value>DELETE</value>
+        </list>
+      </property>
+    </bean>
   </property>
 </bean>
 ----
