@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -49,6 +52,7 @@ import static org.mockito.Mockito.mock;
 
 /**
  * @author Artem Bilan
+ * @author WooSeung Kim
  *
  * @since 6.1
  */
@@ -177,6 +181,53 @@ public class PartitionedChannelTests {
 		// Caused by: java.lang.IndexOutOfBoundsException: Index -2 out of bounds for length 9
 		assertThatNoException()
 				.isThrownBy(() -> this.testChannel.send(messageWithIntMinValueHash));
+	}
+
+	@Test
+	void concurrentFirstSendsAreDispatched() throws Exception {
+		ExecutorService senders = Executors.newFixedThreadPool(8);
+		try {
+			for (int round = 0; round < 100; round++) {
+				PartitionedChannel partitionedChannel =
+						new PartitionedChannel(3, (message) -> message.getHeaders().get("partitionKey"));
+				partitionedChannel.setBeanFactory(mock());
+				partitionedChannel.setBeanName("testPartitionedChannel");
+				partitionedChannel.afterPropertiesSet();
+				List<Message<?>> messages = IntStream.range(0, 8)
+						.<Message<?>>mapToObj((i) -> MessageBuilder.withPayload("test" + i)
+								.setHeader("partitionKey", i)
+								.build())
+						.toList();
+				BlockingQueue<Message<?>> received = new LinkedBlockingQueue<>();
+				CountDownLatch handleLatch = new CountDownLatch(messages.size());
+				partitionedChannel.subscribe((message) -> {
+					received.add(message);
+					handleLatch.countDown();
+				});
+				try {
+					CountDownLatch startLatch = new CountDownLatch(1);
+					List<Future<Boolean>> sends = messages.stream()
+							.map((message) -> senders.submit(() -> {
+								startLatch.await();
+								return partitionedChannel.send(message);
+							}))
+							.toList();
+					startLatch.countDown();
+
+					for (Future<Boolean> send : sends) {
+						assertThat(send.get(10, TimeUnit.SECONDS)).isTrue();
+					}
+					assertThat(handleLatch.await(10, TimeUnit.SECONDS)).isTrue();
+					assertThat(received).containsExactlyInAnyOrderElementsOf(messages);
+				}
+				finally {
+					partitionedChannel.destroy();
+				}
+			}
+		}
+		finally {
+			senders.shutdownNow();
+		}
 	}
 
 	@Configuration

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -47,12 +48,13 @@ import org.springframework.util.ErrorHandler;
  * @author Artem Bilan
  * @author Christian Tzolov
  * @author Glenn Renfro
+ * @author WooSeung Kim
  *
  * @since 6.1
  */
 public class PartitionedDispatcher extends AbstractDispatcher {
 
-	private final List<UnicastingDispatcher> partitions;
+	private final List<UnicastingDispatcher> partitions = new CopyOnWriteArrayList<>();
 
 	private final List<ExecutorService> executors;
 
@@ -86,7 +88,6 @@ public class PartitionedDispatcher extends AbstractDispatcher {
 		Assert.notNull(partitionKeyFunction, "'partitionKeyFunction' must not be null");
 		this.partitionKeyFunction = partitionKeyFunction;
 		this.partitionCount = partitionCount;
-		this.partitions = new ArrayList<>(partitionCount);
 		this.executors = new ArrayList<>(partitionCount);
 	}
 
@@ -183,9 +184,11 @@ public class PartitionedDispatcher extends AbstractDispatcher {
 			this.lock.lock();
 			try {
 				if (this.partitions.isEmpty()) {
+					List<UnicastingDispatcher> partitionsToUse = new ArrayList<>(this.partitionCount);
 					for (int i = 0; i < this.partitionCount; i++) {
-						this.partitions.add(newPartition());
+						partitionsToUse.add(newPartition());
 					}
+					this.partitions.addAll(partitionsToUse);
 				}
 			}
 			finally {
