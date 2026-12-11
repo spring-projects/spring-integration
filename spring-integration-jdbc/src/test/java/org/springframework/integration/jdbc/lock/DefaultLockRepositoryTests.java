@@ -16,6 +16,7 @@ import org.junitpioneer.jupiter.RetryingTest;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.annotation.Isolation;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.verify;
 /**
  * @author Ruslan Stelmachenko
  * @author Artem Bilan
+ * @author Lachezar Balev
  *
  * @since 5.3.10
  */
@@ -223,6 +225,46 @@ class DefaultLockRepositoryTests {
 		client.deleteExpired();
 
 		assertThat(this.client.renew("test", Duration.ofMillis(100))).isFalse();
+	}
+
+	@Test
+	void initializationDoesNotRequireAvailableDatabase() {
+		DataSource unavailableDataSource = new DriverManagerDataSource("jdbc:unavailable:database");
+		DefaultLockRepository lockRepository = new DefaultLockRepository(unavailableDataSource);
+		lockRepository.setTransactionManager(new DataSourceTransactionManager(unavailableDataSource));
+
+		lockRepository.afterPropertiesSet();
+		lockRepository.afterSingletonsInstantiated();
+
+		assertThat(lockRepository.getInsertQuery()).startsWith("INSERT INTO INT_LOCK");
+	}
+
+	@Test
+	void noInsertQueryHintForNonPostgresDatabase() {
+		try (DefaultLockRepository lockRepository = new DefaultLockRepository(this.dataSource)) {
+			lockRepository.setTransactionManager(this.transactionManager);
+			lockRepository.afterPropertiesSet();
+			lockRepository.afterSingletonsInstantiated();
+
+			assertThat(lockRepository.acquire("test-lock", Duration.ofSeconds(10))).isTrue();
+			assertThat(lockRepository.getInsertQuery()).doesNotContain("ON CONFLICT");
+		}
+	}
+
+	@Test
+	void customInsertQueryIsUsedAsIs() {
+		try (DefaultLockRepository lockRepository = new DefaultLockRepository(this.dataSource)) {
+			String customInsertQuery = lockRepository.getInsertQuery() + " -- custom";
+			lockRepository.setInsertQuery(customInsertQuery);
+			lockRepository.setTransactionManager(this.transactionManager);
+			lockRepository.afterPropertiesSet();
+			lockRepository.afterSingletonsInstantiated();
+			lockRepository.start();
+
+			assertThat(lockRepository.acquire("test-lock", Duration.ofSeconds(10))).isTrue();
+			assertThat(lockRepository.getInsertQuery())
+					.isEqualTo(customInsertQuery.formatted(DefaultLockRepository.DEFAULT_TABLE_PREFIX));
+		}
 	}
 
 }
