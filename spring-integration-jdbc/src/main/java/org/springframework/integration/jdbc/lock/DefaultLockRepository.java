@@ -141,8 +141,6 @@ public class DefaultLockRepository
 
 	private boolean checkDatabaseOnStart = true;
 
-	private boolean customInsertQuery;
-
 	private volatile boolean insertQueryResolved;
 
 	/**
@@ -249,7 +247,7 @@ public class DefaultLockRepository
 	 */
 	public void setInsertQuery(String insertQuery) {
 		this.insertQuery = insertQuery;
-		this.customInsertQuery = true;
+		this.insertQueryResolved = true;
 	}
 
 	/**
@@ -448,7 +446,7 @@ public class DefaultLockRepository
 	/**
 	 * Add a vendor-specific hint to the default insert query, if any.
 	 * Performed lazily, and not in the {@link #afterPropertiesSet()},
-	 * to avoid a database interaction during bean initialization, e.g. in an AOT training run.
+	 * to avoid a database interaction during bean initialization.
 	 * @return the insert query to use.
 	 */
 	private String resolveInsertQuery() {
@@ -456,13 +454,11 @@ public class DefaultLockRepository
 			this.insertQueryLock.lock();
 			try {
 				if (!this.insertQueryResolved) {
-					if (!this.customInsertQuery) {
-						String databaseVendor =
-								this.template.execute((ConnectionCallback<String>) connection ->
-										connection.getMetaData().getDatabaseProductName());
-						if ("PostgreSQL".equals(databaseVendor)) {
-							this.insertQuery += " ON CONFLICT DO NOTHING";
-						}
+					String databaseVendor =
+							this.template.execute((ConnectionCallback<String>) connection ->
+									connection.getMetaData().getDatabaseProductName());
+					if ("PostgreSQL".equals(databaseVendor)) {
+						this.insertQuery += " ON CONFLICT DO NOTHING";
 					}
 					this.insertQueryResolved = true;
 				}
