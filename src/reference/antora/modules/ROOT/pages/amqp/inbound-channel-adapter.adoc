@@ -171,14 +171,14 @@ Optional (defaults to `DefaultTransactionAttribute`).
 The transaction manager works in conjunction with the `channel-transacted` attribute.
 If there is already a transaction in progress when the framework is sending or receiving a message and the `channelTransacted` flag is `true`, the commit or rollback of the messaging transaction is deferred until the end of the current transaction.
 If the `channelTransacted` flag is `false`, no transaction semantics apply to the messaging operation (it is auto-acked).
-For further information, see https://docs.spring.io/spring-amqp/reference/html/%255Freference.html#%5Ftransactions[Transactions with Spring AMQP].
+For further information, see https://docs.spring.io/spring-amqp/reference/amqp/transactions.html[Transactions with Spring AMQP].
 Optional.
 <25> Tells the `SimpleMessageListenerContainer` how many messages to process in a single request.
 For best results, it should be less than or equal to the value set in `prefetch-count`.
 Not allowed when 'consumers-per-queue' is set.
 Optional (defaults to `1`).
 <26> Indicates that the underlying listener container should be a `DirectMessageListenerContainer` instead of the default `SimpleMessageListenerContainer`.
-See the https://docs.spring.io/spring-amqp/reference/html/[Spring AMQP Reference Manual] for more information.
+See the https://docs.spring.io/spring-amqp/reference/[Spring AMQP Reference Manual] for more information.
 <27> When the container's `consumerBatchEnabled` is `true`, determines how the adapter presents the batch of messages in the message payload.
 When set to `MESSAGES` (default), the payload is a `List<Message<?>>` where each message has headers mapped from the incoming AMQP `Message` and the payload is the converted `body`.
 When set to `EXTRACT_PAYLOADS`, the payload is a `List<?>` where the elements are converted from the AMQP `Message` body.
@@ -248,7 +248,7 @@ This will prevent a race condition where, after stopping the container, another 
 [[amqp-debatching]]
 == Batched Messages
 
-See https://docs.spring.io/spring-amqp/docs/current/reference/html/#template-batching[the Spring AMQP Documentation] for more information about batched messages.
+See https://docs.spring.io/spring-amqp/reference/amqp/sending-messages.html#template-batching[the Spring AMQP Documentation] for more information about batched messages.
 
 To produce batched messages with Spring Integration, simply configure the outbound endpoint with a `BatchingRabbitTemplate`.
 

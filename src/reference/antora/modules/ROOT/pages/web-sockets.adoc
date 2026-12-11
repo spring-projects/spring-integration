@@ -249,7 +249,7 @@ Defaults to `DefaultHandshakeHandler`.
 <5> List of one or more factories (`WebSocketHandlerDecoratorFactory`) that decorate the handler used to process WebSocket messages.
 This may be useful for some advanced use cases, (for example, to allow Spring Security to forcibly close
 the WebSocket session when the corresponding HTTP session expires).
-See the https://docs.spring.io/spring-session/docs/current/reference/html5/#websocket[Spring Session Project] for more information.
+See the https://docs.spring.io/spring-session/reference/web-socket.html[Spring Session Project] for more information.
 <6> See the same option on the <<websocket-client-container-attributes,`<int-websocket:client-container>`>>.
 <7> See the same option on the <<websocket-client-container-attributes,`<int-websocket:client-container>`>>.
 <8> The WebSocket session send buffer overflow strategy
