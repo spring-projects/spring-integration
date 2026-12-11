@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * @author Gabriel Hall
+ * @author Lachezar Balev
  *
  * @since 7.2
  */
@@ -48,6 +49,16 @@ class PostgresLockRepositoryTests implements PostgresContainerTest {
 		holder.delete("contended");
 
 		assertThat(POSTGRES_CONTAINER.getLogs()).doesNotContain("int_lock_pk");
+	}
+
+	@Test
+	void insertQueryHintIsAddedOnFirstAcquire() {
+		try (DefaultLockRepository lockRepository = lockRepository()) {
+			assertThat(lockRepository.getInsertQuery()).doesNotContain("ON CONFLICT");
+
+			assertThat(lockRepository.acquire("test-lock", Duration.ofSeconds(10))).isTrue();
+			assertThat(lockRepository.getInsertQuery()).endsWith(" ON CONFLICT DO NOTHING");
+		}
 	}
 
 	private DefaultLockRepository lockRepository() {
