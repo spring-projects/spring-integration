@@ -155,6 +155,10 @@ However, the next example shows an alternative, which version 5.0 made available
 
 If a subdirectory is filtered, no additional traversal of that subdirectory is performed.
 
+Starting with version 7.3, the recursion depth is limited to protect against remote servers that report an unbounded directory nesting (for example, `d/d/d/...`).
+By default, at most 100 directory levels below the requested directory are traversed; deeper levels cause the operation to fail with an `IllegalStateException`.
+Use `setMaxRecursionDepth()` on the gateway (`maxRecursionDepth()` in the Java DSL) to change the limit; there is no XML namespace attribute for this option.
+
 The `-dirs` option is not allowed (the recursive `mget` uses the recursive `ls` to obtain the directory tree, so the directories themselves cannot be included in the list).
 
 Typically, you would use the `#remoteDirectory` variable in the `local-directory-expression` so that the remote directory structure is retained locally.
