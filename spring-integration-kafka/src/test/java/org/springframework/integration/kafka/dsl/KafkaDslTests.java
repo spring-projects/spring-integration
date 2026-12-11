@@ -20,7 +20,6 @@ import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
-import org.junitpioneer.jupiter.RetryingTest;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -53,6 +52,7 @@ import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ConsumerProperties;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
@@ -182,7 +182,7 @@ public class KafkaDslTests {
 	@Autowired
 	private QueueChannel recoveringErrorChannel;
 
-	@RetryingTest(10)
+	@Test
 	void testKafkaAdapters() throws Exception {
 		this.sendToKafkaFlowInput.send(new GenericMessage<>("foo", Collections.singletonMap("foo", "bar")));
 
@@ -325,7 +325,8 @@ public class KafkaDslTests {
 							.configureListenerContainer(c ->
 									c.ackMode(ContainerProperties.AckMode.MANUAL)
 											.idleEventInterval(100L)
-											.id("topic1ListenerContainer"))
+											.id("topic1ListenerContainer")
+											.groupId("topic1-group"))
 							.errorChannel(errorChannel())
 							.retryTemplate(
 									new RetryTemplate(RetryPolicy.builder().maxRetries(2).delay(Duration.ZERO).build()))
@@ -350,10 +351,11 @@ public class KafkaDslTests {
 
 		@Bean
 		public IntegrationFlow topic2ListenerFromKafkaFlow() {
+			ConcurrentMessageListenerContainer<Integer, String> container =
+					kafkaListenerContainerFactory().createContainer(TEST_TOPIC2);
+			container.getContainerProperties().setGroupId("topic2-group");
 			return IntegrationFlow
-					.from(Kafka
-							.messageDrivenChannelAdapter(kafkaListenerContainerFactory().createContainer(TEST_TOPIC2),
-									KafkaMessageDrivenChannelAdapter.ListenerMode.record))
+					.from(Kafka.messageDrivenChannelAdapter(container, KafkaMessageDrivenChannelAdapter.ListenerMode.record))
 					.filter(Message.class, m ->
 									m.getHeaders().get(KafkaHeaders.RECEIVED_KEY, Integer.class) < 101,
 							f -> f.throwExceptionOnRejection(true))
@@ -367,7 +369,8 @@ public class KafkaDslTests {
 			return IntegrationFlow
 					.from(Kafka
 							.messageDrivenChannelAdapter(consumerFactory(),
-									KafkaMessageDrivenChannelAdapter.ListenerMode.batch, TEST_TOPIC10))
+									KafkaMessageDrivenChannelAdapter.ListenerMode.batch, TEST_TOPIC10)
+							.configureListenerContainer(c -> c.groupId("topic10-group")))
 					.split()
 					.channel(c -> c.queue("listeningFromKafkaResults3"))
 					.get();
