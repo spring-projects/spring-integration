@@ -336,7 +336,7 @@ XML::
 ======
 
 You can also use the container factory that is used for `@KafkaListener` annotations to create `ConcurrentMessageListenerContainer` instances for other purposes.
-See https://docs.spring.io/spring-kafka/docs/current/reference/html/[the Spring for Apache Kafka documentation] for an example.
+See https://docs.spring.io/spring-kafka/reference/[the Spring for Apache Kafka documentation] for an example.
 
 With the Java DSL, the container does not have to be configured as a `@Bean`, because the DSL registers the container as a bean.
 The following example shows how to do so:
@@ -622,7 +622,7 @@ This wait can last up to the `pollTimeout` configured on the `ConsumerProperties
 Starting with version `6.2`, the `KafkaMessageSource` supports an `ErrorHandlingDeserializer` provided in the consumer properties.
 A `DeserializationException` is extracted from record headers and thrown to the called.
 With a `SourcePollingChannelAdapter` this exception is wrapped into an `ErrorMessage` and published to its `errorChannel`.
-See https://docs.spring.io/spring-kafka/reference/html/#error-handling-deserializer[`ErrorHandlingDeserializer`] documentation for more information.
+See https://docs.spring.io/spring-kafka/reference/kafka/serdes.html#error-handling-deserializer[`ErrorHandlingDeserializer`] documentation for more information.
 
 [[kafka-outbound-gateway]]
 == Outbound Gateway
@@ -696,7 +696,7 @@ XML::
 Refer to the Javadocs for available properties.
 
 Notice that the same class as the xref:kafka.adoc#kafka-outbound[outbound channel adapter] is used, the only difference being that the `KafkaTemplate` passed into the constructor is a `ReplyingKafkaTemplate`.
-See https://docs.spring.io/spring-kafka/docs/current/reference/html/[the Spring for Apache Kafka documentation]  for more information.
+See https://docs.spring.io/spring-kafka/reference/[the Spring for Apache Kafka documentation]  for more information.
 
 The outbound topic, partition, key, and so on are determined in the same way as the outbound adapter.
 The reply topic is determined as follows:
@@ -819,7 +819,7 @@ public IntegrationFlow serverGateway() {
 ----
 
 You can also use the container factory that is used for `@KafkaListener` annotations to create `ConcurrentMessageListenerContainer` instances for other purposes.
-See https://docs.spring.io/spring-kafka/docs/current/reference/html/[the Spring for Apache Kafka documentation] and xref:kafka.adoc#kafka-inbound[Message-driven Channel Adapter] for examples.
+See https://docs.spring.io/spring-kafka/reference/[the Spring for Apache Kafka documentation] and xref:kafka.adoc#kafka-inbound[Message-driven Channel Adapter] for examples.
 
 [[kafka-channels]]
 == Channels Backed by Apache Kafka Topics
@@ -946,7 +946,7 @@ XML::
 == Message Conversion
 
 A `StringJsonMessageConverter` is provided.
-See https://docs.spring.io/spring-kafka/docs/current/reference/html/[the Spring for Apache Kafka documentation] for more information.
+See https://docs.spring.io/spring-kafka/reference/[the Spring for Apache Kafka documentation] for more information.
 
 When using this converter with a message-driven channel adapter, you can specify the type to which you want the incoming payload to be converted.
 This is achieved by setting the `payload-type` attribute (`payloadType` property) on the adapter.
@@ -991,7 +991,7 @@ public KafkaMessageDrivenChannelAdapter<String, String>
 
 Spring Messaging `Message<?>` objects cannot have `null` payloads.
 When you use the endpoints for Apache Kafka, `null` payloads (also known as tombstone records) are represented by a payload of type `KafkaNull`.
-See https://docs.spring.io/spring-kafka/docs/current/reference/html/[the Spring for Apache Kafka documentation] for more information.
+See https://docs.spring.io/spring-kafka/reference/[the Spring for Apache Kafka documentation] for more information.
 
 The POJO methods for Spring Integration endpoints can use a true `null` value instead of `KafkaNull`.
 To do so, mark the parameter with `@Payload(required = false)`.
