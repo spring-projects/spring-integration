@@ -56,7 +56,7 @@ See the Spring Web Services https://docs.spring.io/spring-ws/docs/current/api/or
 
 Starting with version 5.0, you can supply the `SimpleWebServiceOutboundGateway` and `MarshallingWebServiceOutboundGateway` with an external `WebServiceTemplate` instance, which you can configure for any custom properties, including `checkConnectionForFault` (which allows your application to deal with non-conforming services).
 
-For more detail on the inner workings, see the Spring Web Services reference guide's chapter covering https://docs.spring.io/spring-ws/docs/current/reference/#client[client access] and the chapter covering https://docs.spring.io/spring-framework/reference/data-access/oxm.html[Object/XML mapping].
+For more detail on the inner workings, see the Spring Web Services reference guide's chapter covering https://docs.spring.io/spring-ws/docs/current/reference/html/#client[client access] and the chapter covering https://docs.spring.io/spring-framework/reference/data-access/oxm.html[Object/XML mapping].
 
 [[webservices-inbound]]
 == Inbound Web Service Gateways
@@ -79,7 +79,7 @@ The following example shows both options:
 
 Both gateways implement the Spring Web Services `MessageEndpoint` interface, so they can be configured with a `MessageDispatcherServlet` as per standard Spring Web Services configuration.
 
-For more detail on how to use these components, see the Spring Web Services reference guide's chapter covering https://docs.spring.io/spring-ws/docs/current/reference/#server[creating a web service].
+For more detail on how to use these components, see the Spring Web Services reference guide's chapter covering https://docs.spring.io/spring-ws/docs/current/reference/html/#server[creating a web service].
 The chapter covering https://docs.spring.io/spring-framework/reference/data-access/oxm.html[Object/XML mapping] is also applicable again.
 
 To add the `SimpleWebServiceInboundGateway` and `MarshallingWebServiceInboundGateway` configurations to the Spring WS infrastructure, you should add the `EndpointMapping` definition between `MessageDispatcherServlet` and the target `MessageEndpoint` implementations, as you would for a normal Spring WS application.
@@ -92,7 +92,7 @@ For this purpose (from the Spring Integration perspective), Spring WS provides t
 
 You must specify the beans for these classes in the application context and reference the `SimpleWebServiceInboundGateway` and/or `MarshallingWebServiceInboundGateway` bean definitions according to the WS mapping algorithm.
 
-See the https://docs.spring.io/spring-ws/docs/current/reference/#server-endpoint-mapping[endpoint mappings] for more information.
+See the https://docs.spring.io/spring-ws/docs/current/reference/html/#server-endpoint-mapping[endpoint mappings] for more information.
 
 [[webservices-namespace]]
 == Web Service Namespace Support
@@ -256,7 +256,7 @@ Examples:
 [[outbound-uri]]
 == Outbound URI Configuration
 
-For all URI schemes supported by Spring Web Services (see https://docs.spring.io/spring-ws/docs/current/reference/#client-transports[URIs and Transports]) `<uri-variable/>` substitution is provided.
+For all URI schemes supported by Spring Web Services (see https://docs.spring.io/spring-ws/docs/current/reference/html/#client-transports[URIs and Transports]) `<uri-variable/>` substitution is provided.
 The following example shows how to define it:
 
 [source,xml]

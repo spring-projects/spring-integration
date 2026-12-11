@@ -25,7 +25,7 @@ This is the default and requires that your FTP server properly support the `STAT
 Use this if you are testing for a path that is a full path to a file.
 It does not work for empty directories.
 * `NLST_AND_DIRS`:  Perform the `NLST` command first and, if it returns no files, fall back to a technique that temporarily switches the working directory by using `FTPClient.changeWorkingDirectory(path)`.
-See https://docs.spring.io/spring-integration/api/org/springframework/integration/ftp/session/FtpSession.html#exists[`FtpSession.exists()`] for more information.
+See https://docs.spring.io/spring-integration/api/org/springframework/integration/ftp/session/FtpSession.html#exists(java.lang.String)[`FtpSession.exists()`] for more information.
 
 Since we know that the `FileExistsMode.FAIL` case is always only looking for a file (and not a directory), we safely use `NLST` mode for the `FtpMessageHandler` and `FtpOutboundGateway` components.
 
@@ -35,7 +35,7 @@ Starting with version 5.0, the new `RemoteFileOperations.invoke(OperationsCallba
 This method lets several `RemoteFileOperations` calls be called in the scope of the same, thread-bounded, `Session`.
 This is useful when you need to perform several high-level operations of the `RemoteFileTemplate` as one unit of work.
 For example, `AbstractRemoteFileOutboundGateway` uses it with the `mput` command implementation, where we perform a `put` operation for each file in the provided directory and recursively for its sub-directories.
-See the https://docs.spring.io/spring-integration/api/org/springframework/integration/file/remote/RemoteFileOperations.html#invoke[Javadoc] for more information.
+See the https://docs.spring.io/spring-integration/api/org/springframework/integration/file/remote/RemoteFileOperations.html#invoke(org.springframework.integration.file.remote.RemoteFileOperations.OperationsCallback)[Javadoc] for more information.
 
 Starting with version 6.5, the `AbstractRemoteFileOutboundGateway` supports dynamic resolution of `FileExistsMode` at runtime via SpEL expressions.
 This allows you to determine the action to take when files already exist based on message content or other conditions.

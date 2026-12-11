@@ -1,7 +1,7 @@
 [[file-writing]]
 = Writing files
 
-To write messages to the file system, you can use a https://docs.spring.io/spring-integration/api/org/springframework/integration/file/FileWritingMessageHandler.html[`FileWritingMessageHandler`].
+To write messages to the file system, you can use a https://docs.spring.io/spring-integration/api/org/springframework/integration/file/outbound/FileWritingMessageHandler.html[`FileWritingMessageHandler`].
 This class can deal with the following payload types:
 
 * `File`

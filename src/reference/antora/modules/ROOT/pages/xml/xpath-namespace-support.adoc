@@ -32,7 +32,7 @@ When XPath expressions are created, the best XPath implementation that is availa
 
 NOTE: Internally, Spring Integration uses the XPath functionality provided by the Spring Web Services project (https://www.spring.io/spring-ws).
 Specifically, we use the Spring Web Services XML module (spring-xml-x.x.x.jar).
-For a deeper understanding, see the respective documentation at https://docs.spring.io/spring-ws/docs/current/reference/#xpath.
+For a deeper understanding, see the respective documentation at https://docs.spring.io/spring-ws/docs/current/reference/html/#xpath.
 
 Here is an overview of all available configuration parameters of the `xpath-expression` element:
 The following listing shows the available attributes for the `xpath-expression` element:

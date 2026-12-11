@@ -252,7 +252,7 @@ To configure the headers, you do not want to be copied, call the `setNotPropagat
 You can also globally suppress propagation of specific message headers by setting the `readOnlyHeaders` property in `META-INF/spring.integration.properties` to a comma-delimited list of headers.
 
 Starting with version 5.0, the `setNotPropagatedHeaders()` implementation on the `AbstractMessageProducingHandler` applies simple patterns (`xxx*`, `\*xxx`, `*xxx*`, or `xxx*yyy`) to allow filtering headers with a common suffix or prefix.
-See https://docs.spring.io/spring-integration/api/org/springframework/integration/util/PatternMatchUtils.html[`PatternMatchUtils` Javadoc] for more information.
+See https://docs.spring.io/spring-integration/api/org/springframework/integration/support/utils/PatternMatchUtils.html[`PatternMatchUtils` Javadoc] for more information.
 When one of the patterns is `*` (asterisk), no headers are propagated.
 All other patterns are ignored.
 In that case, the service activator behaves the same way as a transformer and any required headers must be supplied in the `Message` returned from the service method.

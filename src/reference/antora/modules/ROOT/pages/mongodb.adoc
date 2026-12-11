@@ -120,7 +120,7 @@ XML::
 
 `SimpleMongoClientDatabaseFactory` takes two arguments: a `MongoClient` instance and a `String` that specifies the name of the database.
 If you need to configure properties such as `host`, `port`, and others, you can pass those by using one of the constructors provided by the underlying `MongoClients` class.
-For more information on how to configure MongoDB, see the https://docs.spring.io/spring-data/data-mongo/docs/current/reference/html/[Spring-Data-MongoDB] reference.
+For more information on how to configure MongoDB, see the https://docs.spring.io/spring-data/mongodb/reference/[Spring-Data-MongoDB] reference.
 
 [[using-reactivemongodatabasefactory]]
 === Using `ReactiveMongoDatabaseFactory`
@@ -425,7 +425,7 @@ When the `MongoDbChangeStreamMessageProducer` is stopped, or the subscription is
 The channel adapter can be started again and a new `Publisher` of source data is created, and it is automatically subscribed in the `MessageProducerSupport.subscribeToPublisher(Publisher<? extends Message<?>>)`.
 This channel adapter can be reconfigured for new options between starts if there is a requirement to consume change stream events from other places.
 
-See more information about change stream support in the Spring Data MongoDB https://docs.spring.io/spring-data/mongodb/docs/current/reference/html/#change-streams[documentation].
+See more information about change stream support in the Spring Data MongoDB https://docs.spring.io/spring-data/mongodb/reference/mongodb/change-streams.html[documentation].
 
 [[mongodb-outbound-channel-adapter]]
 == MongoDB Outbound Channel Adapter

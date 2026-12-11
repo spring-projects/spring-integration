@@ -26,7 +26,7 @@ The `deliveryTimeExpression` takes precedence over this header.
 
 IMPORTANT: The RabbitMQ Delayed Message Exchange Plugin is not maintained anymore, and its support is deprecated for removal since version 7.2, aligned with Spring AMQP 4.2.
 
-Spring AMQP supports the https://docs.spring.io/spring-amqp/reference/html/#delayed-message-exchange[RabbitMQ Delayed Message Exchange Plugin].
+Spring AMQP supports the https://docs.spring.io/spring-amqp/reference/amqp/delayed-message-exchange.html[RabbitMQ Delayed Message Exchange Plugin].
 Starting with version 7.2, the received `x-delay` value is no longer mapped to the `AmqpHeaders.RECEIVED_DELAY` header by default.
 The `AmqpHeaders.DELAY` header is also not mapped to the `x-delay` header of outbound messages by default anymore.
 Use the `delay` and `delayExpression` properties on outbound endpoints (`delay-expression` when using XML configuration) instead.

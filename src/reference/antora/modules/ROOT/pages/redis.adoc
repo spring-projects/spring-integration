@@ -82,7 +82,7 @@ Once an instance of `RedisConnectionFactory` exists, the `RedisTemplate` can be 
 === Using `RedisTemplate`
 
 As with other template classes in Spring (such as `JdbcTemplate` and `JmsTemplate`) `RedisTemplate` is a helper class that simplifies Redis data access code.
-For more information about `RedisTemplate` and its variations (such as `StringRedisTemplate`) see the https://docs.spring.io/spring-data/data-redis/docs/current/reference/html/[Spring Data Redis documentation].
+For more information about `RedisTemplate` and its variations (such as `StringRedisTemplate`) see the https://docs.spring.io/spring-data/redis/reference/[Spring Data Redis documentation].
 
 The following example shows how to create an instance of `RedisTemplate` in Java:
 
