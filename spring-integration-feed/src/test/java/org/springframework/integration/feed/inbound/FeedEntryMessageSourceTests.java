@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * @author Aaron Loes
  * @author Artem Bilan
  * @author Jialin Chen
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -89,6 +90,15 @@ public class FeedEntryMessageSourceTests implements TestApplicationContextAware 
 		feedEntrySource.setBeanFactory(TEST_INTEGRATION_CONTEXT);
 		feedEntrySource.afterPropertiesSet();
 		assertThat(feedEntrySource.receive()).isNull();
+	}
+
+	@Test
+	public void testDestroy() {
+		ClassPathResource resource = new ClassPathResource("org/springframework/integration/feed/sample.rss");
+		FeedEntryMessageSource source = new FeedEntryMessageSource(resource, "key");
+		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		source.afterPropertiesSet();
+		source.destroy();
 	}
 
 	@Test
