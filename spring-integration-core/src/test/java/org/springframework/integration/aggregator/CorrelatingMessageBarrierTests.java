@@ -5,6 +5,7 @@
 
 package org.springframework.integration.aggregator;
 
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
@@ -21,6 +22,7 @@ import org.springframework.integration.store.MessageGroup;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.support.GenericMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.isA;
@@ -31,6 +33,7 @@ import static org.mockito.Mockito.when;
 /**
  * @author Iwein Fuld
  * @author Gary Russell
+ * @author Dmytro Shubchynskyi
  */
 public class CorrelatingMessageBarrierTests {
 
@@ -55,6 +58,19 @@ public class CorrelatingMessageBarrierTests {
 		Message<Object> message = testMessage();
 		barrier.handleMessage(message);
 		assertThat(barrier.receive()).isEqualTo(message);
+	}
+
+	@Test
+	public void shouldSkipEmptyGroupsWhenOtherGroupsHaveMessages() {
+		this.barrier.setCorrelationStrategy(Message::getPayload);
+		Message<Object> first = new GenericMessage<>("first");
+		Message<Object> second = new GenericMessage<>("second");
+		this.barrier.handleMessage(first);
+		this.barrier.handleMessage(second);
+
+		assertThat(Arrays.asList(this.barrier.receive(), this.barrier.receive()))
+				.containsExactlyInAnyOrder(first, second);
+		assertThat(this.barrier.receive()).isNull();
 	}
 
 	@Test
