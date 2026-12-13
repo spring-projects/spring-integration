@@ -13,7 +13,11 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.rabbit.listener.DirectMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.parsing.BeanDefinitionParsingException;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.support.GenericXmlApplicationContext;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.integration.amqp.channel.AbstractAmqpChannel;
 import org.springframework.integration.amqp.channel.PointToPointSubscribableAmqpChannel;
 import org.springframework.integration.amqp.channel.PollableAmqpChannel;
@@ -26,11 +30,13 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * @author Mark Fisher
  * @author Gary Russell
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -83,6 +89,32 @@ public class AmqpChannelParserTests {
 		assertThat(TestUtils.<DirectMessageListenerContainer>getPropertyValue(channel, "container"))
 				.isInstanceOf(DirectMessageListenerContainer.class);
 		assertThat(TestUtils.<Integer>getPropertyValue(channel, "container.consumersPerQueue")).isEqualTo(2);
+	}
+
+	@Test
+	public void batchSize() {
+		MessageChannel channel = context.getBean("pubSub", MessageChannel.class);
+		assertThat(TestUtils.<Integer>getPropertyValue(channel, "container.batchSize")).isEqualTo(5);
+	}
+
+	@Test
+	public void batchSizeNotAllowedWithConsumersPerQueue() {
+		String badContext = """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<beans xmlns="http://www.springframework.org/schema/beans"
+						xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+						xmlns:amqp="http://www.springframework.org/schema/integration/amqp"
+						xsi:schemaLocation="http://www.springframework.org/schema/integration/amqp https://www.springframework.org/schema/integration/amqp/spring-integration-amqp.xsd
+							http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+
+					<amqp:channel id="channel" consumers-per-queue="2" batch-size="5"/>
+
+				</beans>
+				""";
+		Resource resource = new ByteArrayResource(badContext.getBytes());
+		assertThatExceptionOfType(BeanDefinitionParsingException.class)
+				.isThrownBy(() -> new GenericXmlApplicationContext(resource))
+				.withMessageStartingWith("Configuration problem: 'batch-size' is not allowed with 'consumers-per-queue'");
 	}
 
 	@Test

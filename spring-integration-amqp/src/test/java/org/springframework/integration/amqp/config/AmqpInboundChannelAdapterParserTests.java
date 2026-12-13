@@ -18,6 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.parsing.BeanDefinitionParsingException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.support.ClassPathXmlApplicationContext;
+import org.springframework.context.support.GenericXmlApplicationContext;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.integration.amqp.inbound.AmqpInboundChannelAdapter;
 import org.springframework.integration.amqp.inbound.AmqpInboundChannelAdapter.BatchMode;
 import org.springframework.integration.channel.DirectChannel;
@@ -36,6 +39,7 @@ import static org.mockito.Mockito.mock;
  * @author Artem Bilan
  * @author Gary Russell
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -209,6 +213,27 @@ public class AmqpInboundChannelAdapterParserTests {
 								getClass()))
 				.withMessageStartingWith("Configuration problem: The 'header-mapper' attribute " +
 						"is mutually exclusive with 'mapped-request-headers' or 'mapped-reply-headers'");
+	}
+
+	@Test
+	public void batchSizeNotAllowedWithConsumersPerQueue() {
+		String badContext = """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<beans xmlns="http://www.springframework.org/schema/beans"
+						xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+						xmlns:amqp="http://www.springframework.org/schema/integration/amqp"
+						xsi:schemaLocation="http://www.springframework.org/schema/integration/amqp https://www.springframework.org/schema/integration/amqp/spring-integration-amqp.xsd
+							http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+
+					<amqp:inbound-channel-adapter channel="input" queue-names="inbound.queue"
+							consumers-per-queue="2" batch-size="5"/>
+
+				</beans>
+				""";
+		Resource resource = new ByteArrayResource(badContext.getBytes());
+		assertThatExceptionOfType(BeanDefinitionParsingException.class)
+				.isThrownBy(() -> new GenericXmlApplicationContext(resource))
+				.withMessageStartingWith("Configuration problem: 'batch-size' is not allowed with 'consumers-per-queue'");
 	}
 
 }
