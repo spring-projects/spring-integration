@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Artem Bilan
  * @author Glenn Renfro
  * @author Sharang Gupta
+ * @author Tanishq Choudhary
  */
 public class DefaultJmsHeaderMapperTests {
 
@@ -128,6 +129,18 @@ public class DefaultJmsHeaderMapperTests {
 		Object value = jmsMessage.getObjectProperty("content_type");
 		assertThat(value).isNotNull();
 		assertThat(value).isEqualTo("foo");
+	}
+
+	@Test
+	void contentTypeRoundTripWithDefaultPropertyNames() throws JMSException {
+		Message<String> message = MessageBuilder.withPayload("test")
+				.setHeader(MessageHeaders.CONTENT_TYPE, "application/json")
+				.build();
+		DefaultJmsHeaderMapper mapper = new DefaultJmsHeaderMapper();
+		jakarta.jms.Message jmsMessage = new StubTextMessage();
+		mapper.fromHeaders(message.getHeaders(), jmsMessage);
+		assertThat(mapper.toHeaders(jmsMessage))
+				.containsEntry(MessageHeaders.CONTENT_TYPE, "application/json");
 	}
 
 	@Test
