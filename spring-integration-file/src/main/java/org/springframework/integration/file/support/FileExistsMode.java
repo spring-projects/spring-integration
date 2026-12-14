@@ -51,7 +51,14 @@ public enum FileExistsMode {
 	 * is different. Only applies to local files.
 	 * @since 5.0
 	 */
-	REPLACE_IF_MODIFIED;
+	REPLACE_IF_MODIFIED,
+
+	/**
+	 * If the file already exists, write the new file with a timestamp suffix appended
+	 * to its name, leaving the existing file unchanged. Only applies to local files.
+	 * @since 7.2
+	 */
+	RENAME;
 
 	/**
 	 * For a given non-null and not-empty input string, this method returns the
