@@ -52,6 +52,52 @@ It is used as a second constructor argument for `File(File parent, String child)
 However, in the past we did not create (`mkdirs()`) directories for the child path, assuming only the file name.
 This approach is useful for cases when we need to restore the file system tree to match the source directory -- for example, when unzipping the archive and saving all the files in the target directory in the original order.
 
+[[file-writing-file-names-collisions]]
+=== Avoiding File Name Collisions
+
+The `FileNameGenerator` runs before the handler checks whether the destination file exists, so it is the place to decide what a name that is already taken should look like.
+The `mode` attribute only decides what happens once the name is known (see xref:file/writing.adoc#file-writing-destination-exists[Dealing with Existing Destination Files]).
+
+Because the generator receives the message, you can implement any naming policy the target system needs.
+For example, you can:
+
+* append a timestamp to every name, so that no two writes collide and nothing is overwritten;
+* fail when the name is already taken, rather than replacing the file;
+* keep the name stable and let `mode` decide (`REPLACE`, `APPEND`, and so on).
+
+The following generator appends the current time in milliseconds to every file name:
+
+[source, java]
+----
+@Bean
+public FileNameGenerator timestampingFileNameGenerator() {
+
+    DefaultFileNameGenerator delegate = new DefaultFileNameGenerator();
+
+    return message -> delegate.generateFileName(message) + "." + System.currentTimeMillis();
+}
+----
+
+If you would rather fail than replace an existing file, the generator can consult the destination directory, which it then needs to know about:
+
+[source, java]
+----
+@Bean
+public FileNameGenerator failingFileNameGenerator(File outputDirectory) {
+
+    DefaultFileNameGenerator delegate = new DefaultFileNameGenerator();
+
+    return message -> {
+        String name = delegate.generateFileName(message);
+        Assert.state(!new File(outputDirectory, name).exists(),
+                () -> "The destination file already exists at '" + name + "'");
+        return name;
+    };
+}
+----
+
+In the XML namespace, such a bean is referenced through the `filename-generator` attribute described earlier in this section.
+
 [[file-writing-output-directory]]
 == Specifying the Output Directory
 
