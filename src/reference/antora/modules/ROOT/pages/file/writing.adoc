@@ -105,6 +105,7 @@ The following options exist:
 
 * `REPLACE` (Default)
 * `REPLACE_IF_MODIFIED`
+* `RENAME`
 * `APPEND`
 * `APPEND_NO_FLUSH`
 * `FAIL`
@@ -120,6 +121,9 @@ If the target file already exists, it is overwritten only if the last modified t
 For `File` payloads, the payload `lastModified` time is compared to the existing file.
 For other payloads, the `FileHeaders.SET_MODIFIED` (`file_setModified`) header is compared to the existing file.
 If the header is missing or has a value that is not a `Number`, the file is always replaced.
+`RENAME`::
+If the target file already exists, the new content is written to a file whose name is the destination name with a timestamp suffix appended, and the existing file is left unchanged.
+This mode applies to local files only.
 `APPEND`::
 This mode lets you append message content to the existing file instead of creating a new file each time.
 Note that this attribute is mutually exclusive with the `temporary-file-suffix` attribute because, when it appends content to the existing file, the adapter no longer uses a temporary file.
