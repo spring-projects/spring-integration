@@ -240,6 +240,9 @@ public class FileWritingMessageHandler extends AbstractReplyProducingMessageHand
 	 * If the header is missing, or its value is not a {@link Number}, the file
 	 * is always replaced. This mode will typically only make sense if
 	 * {@link #setPreserveTimestamp(boolean) preserveTimestamp} is true.
+	 * <p> With {@link FileExistsMode#RENAME}, if the file exists, the new content is
+	 * written to a file whose name is the destination name with a timestamp suffix
+	 * appended, and the existing file is left unchanged.
 	 * @param fileExistsMode Must not be null
 	 * @see #setPreserveTimestamp(boolean)
 	 */
@@ -501,6 +504,13 @@ public class FileWritingMessageHandler extends AbstractReplyProducingMessageHand
 		File resultFile = new File(destinationDirectoryToUse, generatedFileName);
 
 		boolean exists = resultFile.exists();
+		if (exists && FileExistsMode.RENAME.equals(this.fileExistsMode)) {
+			generatedFileName = renameTarget(generatedFileName, destinationDirectoryToUse);
+			tempFile = FileUtils.newFileInDirectoryIfValid(destinationDirectoryToUse,
+					generatedFileName + this.temporaryFileSuffix);
+			resultFile = new File(destinationDirectoryToUse, generatedFileName);
+			exists = false;
+		}
 		if (exists && FileExistsMode.FAIL.equals(this.fileExistsMode)) {
 			throw new MessageHandlingException(requestMessage,
 					"Failed to process message in the [" + this
@@ -796,8 +806,34 @@ public class FileWritingMessageHandler extends AbstractReplyProducingMessageHand
 	private File determineFileToWrite(File resultFile, File tempFile) {
 		return switch (this.fileExistsMode) {
 			case APPEND, APPEND_NO_FLUSH -> resultFile;
-			case FAIL, IGNORE, REPLACE, REPLACE_IF_MODIFIED -> tempFile;
+			case FAIL, IGNORE, REPLACE, REPLACE_IF_MODIFIED, RENAME -> tempFile;
 		};
+	}
+
+	/**
+	 * Return a file name that does not exist in the destination directory, by appending
+	 * the current time in milliseconds to the supplied name.
+	 * @param generatedFileName the name generated for the destination file.
+	 * @param destinationDirectory the directory the file is written to.
+	 * @return the name to use for the new file.
+	 */
+	private static String renameTarget(String generatedFileName, File destinationDirectory) {
+
+		int lastSeparator = Math.max(generatedFileName.lastIndexOf('/'),
+				generatedFileName.lastIndexOf(File.separatorChar));
+		String directory = lastSeparator >= 0 ? generatedFileName.substring(0, lastSeparator + 1) : "";
+		String name = generatedFileName.substring(lastSeparator + 1);
+		String suffix = "." + System.currentTimeMillis();
+		String renamed = directory + name + suffix;
+		File candidate = new File(destinationDirectory, renamed);
+		int counter = 1;
+
+		while (candidate.exists()) {
+			renamed = directory + name + suffix + "-" + counter++;
+			candidate = new File(destinationDirectory, renamed);
+		}
+
+		return renamed;
 	}
 
 	private void cleanUpAfterCopy(File fileToWriteTo, File resultFile, @Nullable File originalFile) throws IOException {
