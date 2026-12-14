@@ -727,6 +727,47 @@ public class FileWritingMessageHandlerTests implements TestApplicationContextAwa
 	}
 
 	@Test
+	public void renameWhenTargetExists() throws IOException {
+		this.outputDirectory.mkdirs();
+		File existing = new File(this.outputDirectory, "rename.txt");
+		FileCopyUtils.copy("old".getBytes(DEFAULT_ENCODING), new FileOutputStream(existing));
+		QueueChannel output = new QueueChannel();
+		this.handler.setOutputChannel(output);
+		this.handler.setFileExistsMode(FileExistsMode.RENAME);
+
+		this.handler.handleMessage(MessageBuilder.withPayload("new")
+				.setHeader(FileHeaders.FILENAME, "rename.txt")
+				.build());
+
+		Message<?> result = output.receive(0);
+		assertThat(result).isNotNull();
+		File written = (File) result.getPayload();
+		assertThat(written.getName()).matches("rename\\.txt\\.\\d+");
+		assertThat(written).hasContent("new");
+		assertThat(existing).hasContent("old");
+		assertThat(this.outputDirectory.listFiles()).hasSize(2);
+	}
+
+	@Test
+	public void renameWhenTargetDoesNotExist() throws IOException {
+		this.outputDirectory.mkdirs();
+		QueueChannel output = new QueueChannel();
+		this.handler.setOutputChannel(output);
+		this.handler.setFileExistsMode(FileExistsMode.RENAME);
+
+		this.handler.handleMessage(MessageBuilder.withPayload("new")
+				.setHeader(FileHeaders.FILENAME, "rename.txt")
+				.build());
+
+		Message<?> result = output.receive(0);
+		assertThat(result).isNotNull();
+		File written = (File) result.getPayload();
+		assertThat(written.getName()).isEqualTo("rename.txt");
+		assertThat(written).hasContent("new");
+		assertThat(this.outputDirectory.listFiles()).hasSize(1);
+	}
+
+	@Test
 	public void newFileCallback() throws Exception {
 		long lastModified = 1234000L;
 		Message<?> message = MessageBuilder.withPayload("bar")
