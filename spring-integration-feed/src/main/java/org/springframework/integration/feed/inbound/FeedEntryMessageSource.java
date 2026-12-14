@@ -12,6 +12,8 @@ import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
@@ -50,6 +52,7 @@ import org.springframework.util.StringUtils;
  * @author Aaron Loes
  * @author Christian Tzolov
  * @author Jialin Chen
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -79,6 +82,8 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 
 	@SuppressWarnings("NullAway.Init")
 	private MetadataStore metadataStore;
+
+	private Duration futureDateTolerance = Duration.ofDays(1);
 
 	private volatile long lastTime = -1;
 
@@ -141,6 +146,22 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 		this.syndFeedInput.setPreserveWireFeed(preserveWireFeed);
 	}
 
+	/**
+	 * Specify how far in the future, relative to the current time, an entry date may be.
+	 * An entry dated later than the current time plus this tolerance is not emitted
+	 * and does not advance the stored timestamp; it is emitted once its date is within the tolerance.
+	 * An entry dated within the tolerance is emitted and advances the stored timestamp,
+	 * so entries dated earlier than it are not emitted afterwards; a smaller tolerance narrows this window.
+	 * Defaults to one day.
+	 * @param futureDateTolerance the tolerance; must not be null or negative.
+	 * @since 7.3
+	 */
+	public void setFutureDateTolerance(Duration futureDateTolerance) {
+		Assert.isTrue(futureDateTolerance != null && !futureDateTolerance.isNegative(),
+				"'futureDateTolerance' must not be null or negative");
+		this.futureDateTolerance = futureDateTolerance;
+	}
+
 	@Override
 	public String getComponentType() {
 		return "feed:inbound-channel-adapter";
@@ -165,6 +186,13 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 		String lastTimeValue = this.metadataStore.get(this.metadataKey);
 		if (StringUtils.hasText(lastTimeValue)) {
 			this.lastTime = Long.parseLong(lastTimeValue);
+			if (this.lastTime > maxEntryTime()) {
+				logger.warn(() -> "The timestamp stored for metadata key '" + this.metadataKey + "' ("
+						+ Instant.ofEpochMilli(this.lastTime) + ") is later than the current time plus the "
+						+ "future date tolerance (" + this.futureDateTolerance + "). "
+						+ "Entries dated not later than it are not emitted. To reset it, remove the '"
+						+ this.metadataKey + "' entry from the MetadataStore and restart the application.");
+			}
 		}
 		this.initialized = true;
 	}
@@ -218,15 +246,22 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 			List<SyndEntry> retrievedEntries = syndFeed.getEntries();
 			if (!CollectionUtils.isEmpty(retrievedEntries)) {
 				boolean withinNewEntries = false;
+				long maxTime = maxEntryTime();
 				retrievedEntries.sort(this.syndEntryComparator);
 				// Undated entries are sorted last, so the feed date is used only if none of the entries has a date
 				Date feedDate =
 						(getLastModifiedDate(retrievedEntries.get(0)) == null) ? syndFeed.getPublishedDate() : null;
 				for (SyndEntry entry : retrievedEntries) {
-					Date entryDate = getLastModifiedDate(entry);
-					if (entryDate == null && feedDate != null) {
+					Date ownDate = getLastModifiedDate(entry);
+					Date entryDate = (ownDate != null) ? ownDate : feedDate;
+					if (entryDate != null && entryDate.getTime() > maxTime) {
+						logger.warn(() -> "Skipping feed entry [" + entry.getUri() + "] dated " + entryDate.toInstant()
+								+ ", which is later than the current time plus the future date tolerance ("
+								+ this.futureDateTolerance + "). It will be emitted once within the tolerance.");
+						continue;
+					}
+					if (ownDate == null && feedDate != null) {
 						entry.setUpdatedDate(feedDate);
-						entryDate = feedDate;
 					}
 					if ((entryDate != null && entryDate.getTime() > this.lastTime)
 							|| (entryDate == null && withinNewEntries)) {
@@ -237,6 +272,19 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Return the current time plus the {@link #futureDateTolerance}, saturating at {@link Long#MAX_VALUE}.
+	 * @return the latest entry time that is accepted.
+	 */
+	private long maxEntryTime() {
+		long now = System.currentTimeMillis();
+		Duration remaining = Duration.ofMillis(Long.MAX_VALUE - now);
+		if (this.futureDateTolerance.compareTo(remaining) >= 0) {
+			return Long.MAX_VALUE;
+		}
+		return now + this.futureDateTolerance.toMillis();
 	}
 
 	private SyndFeed getFeed() {

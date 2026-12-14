@@ -12,10 +12,15 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 
 import com.rometools.rome.feed.synd.SyndEntry;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +37,7 @@ import org.springframework.messaging.Message;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * @author Oleg Zhurakousky
@@ -40,10 +46,13 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * @author Aaron Loes
  * @author Artem Bilan
  * @author Jialin Chen
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
 public class FeedEntryMessageSourceTests implements TestApplicationContextAware {
+
+	private static final Instant FAR_FUTURE = Instant.parse("2999-01-01T00:00:00Z");
 
 	static File metadataStoreFile;
 
@@ -290,6 +299,146 @@ public class FeedEntryMessageSourceTests implements TestApplicationContextAware 
 
 		assertThat(entry3.getTitle().trim()).isEqualTo("Spring Integration adapters");
 		assertThat(entry3.getPublishedDate().getTime()).isEqualTo(1272044098000L);
+	}
+
+	@Test
+	void futureDatedEntryIsSkipped() {
+		Instant past = Instant.now().minus(1, ChronoUnit.HOURS);
+		SimpleMetadataStore metadataStore = new SimpleMetadataStore();
+		FeedEntryMessageSource source =
+				initializedSource(rss(null, "Past", past, "Poisoned", FAR_FUTURE), "futureSkipped", metadataStore);
+
+		assertThat(source.receive()).extracting(message -> message.getPayload().getTitle()).isEqualTo("Past");
+		assertThat(source.receive()).isNull();
+		assertThat(metadataStore.get("futureSkipped"))
+				.isEqualTo(Long.toString(past.truncatedTo(ChronoUnit.SECONDS).toEpochMilli()));
+	}
+
+	@Test
+	void entryWithinToleranceIsEmitted() {
+		FeedEntryMessageSource source =
+				initializedSource(rss(null, "Soon", Instant.now().plus(1, ChronoUnit.HOURS)), "withinTolerance",
+						new SimpleMetadataStore());
+
+		assertThat(source.receive()).extracting(message -> message.getPayload().getTitle()).isEqualTo("Soon");
+	}
+
+	@Test
+	void futureDatedEntryDoesNotEnableUndatedEntries() {
+		FeedEntryMessageSource source =
+				initializedSource(rss(null, "Poisoned", FAR_FUTURE, "Undated", null), "futureThenUndated",
+						new SimpleMetadataStore());
+
+		assertThat(source.receive()).isNull();
+	}
+
+	@Test
+	void futureFeedDateFallbackIsSkipped() {
+		SimpleMetadataStore metadataStore = new SimpleMetadataStore();
+		FeedEntryMessageSource source =
+				initializedSource(rss(FAR_FUTURE, "Undated", null), "futureFeedDate", metadataStore);
+
+		assertThat(source.receive()).isNull();
+		assertThat(metadataStore.get("futureFeedDate")).isNull();
+	}
+
+	@Test
+	void futureDatedEntryDoesNotPoisonPersistentStore() {
+		Instant past = Instant.now().minus(2, ChronoUnit.HOURS);
+		SimpleMetadataStore metadataStore = new SimpleMetadataStore();
+		FeedEntryMessageSource source =
+				initializedSource(rss(null, "Past", past, "Poisoned", FAR_FUTURE), "restart", metadataStore);
+
+		assertThat(source.receive()).extracting(message -> message.getPayload().getTitle()).isEqualTo("Past");
+		assertThat(source.receive()).isNull();
+
+		source = initializedSource(
+				rss(null, "Past", past, "Poisoned", FAR_FUTURE, "Fresh", Instant.now().minus(1, ChronoUnit.HOURS)),
+				"restart", metadataStore);
+
+		assertThat(source.receive()).extracting(message -> message.getPayload().getTitle()).isEqualTo("Fresh");
+	}
+
+	@Test
+	void poisonedStoredTimestampIsNotReset() {
+		SimpleMetadataStore metadataStore = new SimpleMetadataStore();
+		String poisoned = Long.toString(FAR_FUTURE.toEpochMilli());
+		metadataStore.put("poisoned", poisoned);
+		FeedEntryMessageSource source =
+				initializedSource(rss(null, "Past", Instant.now().minus(1, ChronoUnit.HOURS)), "poisoned",
+						metadataStore);
+
+		assertThat(source.receive()).isNull();
+		assertThat(metadataStore.get("poisoned")).isEqualTo(poisoned);
+	}
+
+	@Test
+	void customToleranceIsHonored() {
+		FeedEntryMessageSource source =
+				new FeedEntryMessageSource(rss(null, "Soon", Instant.now().plus(1, ChronoUnit.HOURS)), "custom");
+		source.setFutureDateTolerance(Duration.ofMinutes(1));
+		source.setMetadataStore(new SimpleMetadataStore());
+		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		source.afterPropertiesSet();
+
+		assertThat(source.receive()).isNull();
+	}
+
+	@Test
+	void foreverToleranceDisablesCheck() {
+		FeedEntryMessageSource source = new FeedEntryMessageSource(rss(null, "Poisoned", FAR_FUTURE), "forever");
+		source.setFutureDateTolerance(ChronoUnit.FOREVER.getDuration());
+		source.setMetadataStore(new SimpleMetadataStore());
+		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		source.afterPropertiesSet();
+
+		assertThat(source.receive()).extracting(message -> message.getPayload().getTitle()).isEqualTo("Poisoned");
+	}
+
+	@Test
+	void negativeToleranceIsRejected() {
+		FeedEntryMessageSource source = new FeedEntryMessageSource(rss(null), "negative");
+
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> source.setFutureDateTolerance(Duration.ofSeconds(-1)));
+	}
+
+	private static FeedEntryMessageSource initializedSource(ByteArrayResource feed, String metadataKey,
+			SimpleMetadataStore metadataStore) {
+
+		FeedEntryMessageSource source = new FeedEntryMessageSource(feed, metadataKey);
+		source.setMetadataStore(metadataStore);
+		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		source.afterPropertiesSet();
+		return source;
+	}
+
+	/**
+	 * Build an RSS feed in memory.
+	 * @param channelDate the optional channel {@code pubDate}.
+	 * @param titleAndDate pairs of an entry title and its optional {@code pubDate}.
+	 * @return the feed resource.
+	 */
+	private static ByteArrayResource rss(@Nullable Instant channelDate, @Nullable Object... titleAndDate) {
+		StringBuilder feed = new StringBuilder("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel>")
+				.append("<title>Test feed</title><link>https://example.org</link><description>Test</description>");
+		if (channelDate != null) {
+			feed.append("<pubDate>").append(rfc1123(channelDate)).append("</pubDate>");
+		}
+		for (int i = 0; i < titleAndDate.length; i += 2) {
+			feed.append("<item><title>").append(titleAndDate[i]).append("</title><guid>")
+					.append(titleAndDate[i]).append("</guid>");
+			if (titleAndDate[i + 1] instanceof Instant entryDate) {
+				feed.append("<pubDate>").append(rfc1123(entryDate)).append("</pubDate>");
+			}
+			feed.append("</item>");
+		}
+		feed.append("</channel></rss>");
+		return new ByteArrayResource(feed.toString().getBytes(StandardCharsets.UTF_8));
+	}
+
+	private static String rfc1123(Instant instant) {
+		return DateTimeFormatter.RFC_1123_DATE_TIME.format(instant.atZone(ZoneOffset.UTC));
 	}
 
 }

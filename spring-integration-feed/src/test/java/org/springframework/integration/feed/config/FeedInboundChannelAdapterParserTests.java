@@ -6,6 +6,7 @@
 package org.springframework.integration.feed.config;
 
 import java.io.File;
+import java.time.Duration;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -64,6 +65,18 @@ public class FeedInboundChannelAdapterParserTests {
 		SyndFeedInput syndFeedInput = TestUtils.getPropertyValue(source, "syndFeedInput");
 		assertThat(syndFeedInput).isSameAs(context.getBean(SyndFeedInput.class));
 		assertThat(syndFeedInput.isPreserveWireFeed()).isFalse();
+		assertThat(TestUtils.<Duration>getPropertyValue(source, "futureDateTolerance"))
+				.isEqualTo(Duration.ofHours(12));
+		context.close();
+	}
+
+	@Test
+	void futureDateToleranceDefaultsToOneDay() {
+		ClassPathXmlApplicationContext context = new ClassPathXmlApplicationContext(
+				"FeedInboundChannelAdapterParserTests-http-context.xml", this.getClass());
+		SourcePollingChannelAdapter adapter = context.getBean("feedAdapter", SourcePollingChannelAdapter.class);
+		assertThat(TestUtils.<Duration>getPropertyValue(adapter, "source.futureDateTolerance"))
+				.isEqualTo(Duration.ofDays(1));
 		context.close();
 	}
 
