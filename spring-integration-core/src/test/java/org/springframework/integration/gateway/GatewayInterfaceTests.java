@@ -102,6 +102,7 @@ import static org.mockito.Mockito.verify;
  * @author Artem Bilan
  * @author Glenn Renfro
  * @author Jiandong Ma
+ * @author WooSeung Kim
  */
 @SpringJUnitConfig(classes = GatewayInterfaceTests.TestConfig.class)
 @DirtiesContext
@@ -163,6 +164,12 @@ public class GatewayInterfaceTests {
 
 	@Autowired
 	private NoErrorChannelGateway noErrorChannelGateway;
+
+	@Autowired
+	private QueueChannel payloadExpressionRequests;
+
+	@Autowired
+	private PayloadExpressionGateway payloadExpressionGateway;
 
 	@Autowired(required = false)
 	private NotActivatedByProfileGateway notActivatedByProfileGateway;
@@ -529,6 +536,15 @@ public class GatewayInterfaceTests {
 	}
 
 	@Test
+	void methodPayloadExpressionOverridesDefault() {
+		this.payloadExpressionGateway.sendFirst("first", "second");
+		this.payloadExpressionGateway.sendSecond("first", "second");
+
+		assertThat(this.payloadExpressionRequests.receive(0)).extracting(Message::getPayload).isEqualTo("first");
+		assertThat(this.payloadExpressionRequests.receive(0)).extracting(Message::getPayload).isEqualTo("second");
+	}
+
+	@Test
 	public void testGatewayWithNoArgsMethod() {
 		ConfigurableApplicationContext ac =
 				new ClassPathXmlApplicationContext("GatewayInterfaceTests-context.xml", getClass());
@@ -697,6 +713,11 @@ public class GatewayInterfaceTests {
 		}
 
 		@Bean
+		QueueChannel payloadExpressionRequests() {
+			return new QueueChannel();
+		}
+
+		@Bean
 		@BridgeTo
 		public MessageChannel gatewayThreadChannel() {
 			DirectChannel channel = new DirectChannel();
@@ -829,6 +850,17 @@ public class GatewayInterfaceTests {
 	public interface NoErrorChannelGateway {
 
 		void send(String payload);
+
+	}
+
+	@MessagingGateway(defaultRequestChannel = "payloadExpressionRequests", defaultPayloadExpression = "args[0]")
+	@TestMessagingGateway
+	interface PayloadExpressionGateway {
+
+		void sendFirst(String first, String second);
+
+		@Gateway(payloadExpression = "args[1]")
+		void sendSecond(String first, String second);
 
 	}
 

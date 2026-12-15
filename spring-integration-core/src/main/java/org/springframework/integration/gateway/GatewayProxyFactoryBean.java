@@ -92,6 +92,7 @@ import org.springframework.util.StringUtils;
  * @author Artem Bilan
  * @author JingPeng Xie
  * @author Christian Tzolov
+ * @author WooSeung Kim
  */
 public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 		implements TrackableComponent, FactoryBean<T>, MethodInterceptor, BeanClassLoaderAware,
@@ -706,7 +707,7 @@ public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 			 * to indicate an indefinite timeout on a gateway method and that will
 			 * no longer work as expected; they will need to use, say, -1 instead.
 			 */
-			if (payloadExpression == null && StringUtils.hasText(gatewayAnnotation.payloadExpression())) {
+			if (StringUtils.hasText(gatewayAnnotation.payloadExpression())) {
 				payloadExpression = EXPRESSION_PARSER.parseExpression(gatewayAnnotation.payloadExpression());
 			}
 		}
