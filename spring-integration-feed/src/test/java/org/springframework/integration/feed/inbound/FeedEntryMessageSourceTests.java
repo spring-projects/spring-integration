@@ -32,6 +32,7 @@ import org.springframework.messaging.Message;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 
 /**
  * @author Oleg Zhurakousky
@@ -93,12 +94,12 @@ public class FeedEntryMessageSourceTests implements TestApplicationContextAware 
 	}
 
 	@Test
-	public void testDestroy() {
+	void testDestroy() {
 		ClassPathResource resource = new ClassPathResource("org/springframework/integration/feed/sample.rss");
 		FeedEntryMessageSource source = new FeedEntryMessageSource(resource, "key");
 		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
 		source.afterPropertiesSet();
-		source.destroy();
+		assertThatNoException().isThrownBy(source::destroy);
 	}
 
 	@Test

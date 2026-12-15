@@ -172,14 +172,14 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 
 	@Override
 	public void destroy() {
-		// The HttpClient is AutoCloseable only since Java 21
-		Object client = this.httpClient;
-		if (client instanceof AutoCloseable autoCloseable) {
+		// The HttpClient is AutoCloseable only since Java 21.
+		// The cast to Object lets this pattern compile with Java 17 as the source level.
+		if ((Object) this.httpClient instanceof AutoCloseable autoCloseable) {
 			try {
 				autoCloseable.close();
 			}
 			catch (Exception ex) {
-				// ignored
+				logger.debug(ex, "Failed to close the HttpClient");
 			}
 		}
 		super.destroy();
