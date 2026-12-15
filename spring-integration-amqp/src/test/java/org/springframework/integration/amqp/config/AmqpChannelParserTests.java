@@ -92,13 +92,13 @@ public class AmqpChannelParserTests {
 	}
 
 	@Test
-	public void batchSize() {
+	void batchSize() {
 		MessageChannel channel = context.getBean("pubSub", MessageChannel.class);
 		assertThat(TestUtils.<Integer>getPropertyValue(channel, "container.batchSize")).isEqualTo(5);
 	}
 
 	@Test
-	public void batchSizeNotAllowedWithConsumersPerQueue() {
+	void batchSizeNotAllowedWithConsumersPerQueue() {
 		String badContext = """
 				<?xml version="1.0" encoding="UTF-8"?>
 				<beans xmlns="http://www.springframework.org/schema/beans"
