@@ -56,42 +56,28 @@ This approach is useful for cases when we need to restore the file system tree t
 === Avoiding File Name Collisions
 
 The `FileNameGenerator` runs before the handler checks whether the destination file exists, so it is the place to decide what a name that is already taken should look like.
-The `mode` attribute only decides what happens once the name is known (see xref:file/writing.adoc#file-writing-destination-exists[Dealing with Existing Destination Files]).
+The `mode` attribute only decides what happens once the name is known (see <<file-writing-destination-exists>>).
 
 Because the generator receives the message, you can implement any naming policy the target system needs.
 For example, you can:
 
-* append a timestamp to every name, so that no two writes collide and nothing is overwritten;
-* fail when the name is already taken, rather than replacing the file;
-* keep the name stable and let `mode` decide (`REPLACE`, `APPEND`, and so on).
+* append a timestamp to every name, so that repeated writes of the same name do not overwrite each other;
+* keep the name stable and let `mode` decide: `FAIL` fails when the name is already taken, `REPLACE` overwrites the file, and `APPEND` appends to it.
 
-The following generator appends the current time in milliseconds to every file name:
+The following generator inserts the current time in milliseconds into every file name, before the extension:
 
 [source, java]
 ----
 @Bean
 public FileNameGenerator timestampingFileNameGenerator() {
-
     DefaultFileNameGenerator delegate = new DefaultFileNameGenerator();
-
-    return message -> delegate.generateFileName(message) + "." + System.currentTimeMillis();
-}
-----
-
-If you would rather fail than replace an existing file, the generator can consult the destination directory, which it then needs to know about:
-
-[source, java]
-----
-@Bean
-public FileNameGenerator failingFileNameGenerator(File outputDirectory) {
-
-    DefaultFileNameGenerator delegate = new DefaultFileNameGenerator();
-
     return message -> {
         String name = delegate.generateFileName(message);
-        Assert.state(!new File(outputDirectory, name).exists(),
-                () -> "The destination file already exists at '" + name + "'");
-        return name;
+        int extension = name.lastIndexOf('.');
+        String timestamp = "." + System.currentTimeMillis();
+        return extension < 0
+                ? name + timestamp
+                : name.substring(0, extension) + timestamp + name.substring(extension);
     };
 }
 ----
