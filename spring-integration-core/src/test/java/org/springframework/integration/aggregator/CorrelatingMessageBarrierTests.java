@@ -61,7 +61,7 @@ public class CorrelatingMessageBarrierTests {
 	}
 
 	@Test
-	public void shouldSkipEmptyGroupsWhenOtherGroupsHaveMessages() {
+	void shouldSkipEmptyGroupsWhenOtherGroupsHaveMessages() {
 		this.barrier.setCorrelationStrategy(Message::getPayload);
 		Message<Object> first = new GenericMessage<>("first");
 		Message<Object> second = new GenericMessage<>("second");
