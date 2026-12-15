@@ -17,6 +17,7 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  *
  * @author Jiandong Ma
  * @author Artem Bilan
+ * @author Byeonghun Hwang
  *
  * @since 7.2
  */
@@ -59,7 +60,9 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 	public void start() {
 		this.lock.lock();
 		try {
-			if (!isConnected()) {
+			this.running.set(true);
+			// A reconnect scheduled before stop() may still be pending: let it continue instead of connecting again.
+			if (!getClient().getState().isConnectedOrReconnect()) {
 				getClient().toBlocking().connect(this.mqttConnect);
 			}
 		}
@@ -76,6 +79,8 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 	public void stop() {
 		this.lock.lock();
 		try {
+			this.running.set(false);
+			// While the client is reconnecting, the reconnect is cancelled on the next disconnected event.
 			if (isConnected()) {
 				getClient().toBlocking().disconnect();
 			}
@@ -90,6 +95,16 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 
 	@Override
 	public void onConnected(MqttClientConnectedContext context) {
+		if (!this.running.get()) {
+			// A reconnect scheduled before stop() has succeeded: do not keep the connection.
+			getClient().toAsync().disconnect()
+					.whenComplete((result, ex) -> {
+						if (ex != null) {
+							logger.debug(ex, "Could not disconnect the client reconnected after stop()");
+						}
+					});
+			return;
+		}
 		this.connectCallbacks.forEach(connectCallback -> connectCallback.onClientConnected(context));
 	}
 
