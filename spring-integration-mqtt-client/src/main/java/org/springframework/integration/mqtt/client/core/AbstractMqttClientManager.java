@@ -19,6 +19,7 @@ import com.hivemq.client.mqtt.lifecycle.MqttClientAutoReconnect;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedListener;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedListener;
+import com.hivemq.client.mqtt.lifecycle.MqttDisconnectSource;
 
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.ApplicationEventPublisher;
@@ -126,7 +127,7 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 		}
 
 		// Added last, so it overrides any reconnect decision made by the listeners above.
-		return builder.addDisconnectedListener(this::stopReconnectIfNotRunning);
+		return builder.addDisconnectedListener(this::reconnectOnlyIfRunning);
 	}
 
 	/**
@@ -134,11 +135,18 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	 * so a stopped manager cancels the reconnect on the next disconnected event instead.
 	 * A reconnect already scheduled before stop() still runs once:
 	 * if it fails, it ends up here; if it succeeds, the client is disconnected in onConnected().
+	 * If start() is called before that disconnect completes, the manager is running again,
+	 * and the client is reconnected here, because the HiveMQ automatic reconnect skips user disconnects.
+	 * As a result, a client that the user disconnects while this manager is running is reconnected as well.
 	 * @param context the disconnected context.
 	 */
-	private void stopReconnectIfNotRunning(MqttClientDisconnectedContext context) {
+	private void reconnectOnlyIfRunning(MqttClientDisconnectedContext context) {
 		if (!this.running.get()) {
 			context.getReconnector().reconnect(false);
+		}
+		else if (context.getSource() == MqttDisconnectSource.USER) {
+			// start() was called while onConnected() was dropping the reconnect made after stop()
+			context.getReconnector().reconnect(true);
 		}
 	}
 
