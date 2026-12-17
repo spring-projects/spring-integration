@@ -175,6 +175,15 @@ abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient
 		assertThat(clientManager.isRunning()).isTrue();
 	}
 
+	@Test
+	void disconnectByApplicationWhileRunningKeepsClientDisconnected() throws IOException {
+		startClientManager(100, 1000);
+
+		disconnect(this.client);
+
+		awaitStaysDisconnected();
+	}
+
 	private AbstractMqttClientManager<C, ?> startClientManager(long initialDelayMillis, long maxDelayMillis,
 			MqttClientDisconnectedListener... disconnectedListeners) {
 
