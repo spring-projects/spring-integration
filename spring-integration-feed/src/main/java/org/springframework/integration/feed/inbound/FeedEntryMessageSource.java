@@ -50,6 +50,7 @@ import org.springframework.util.StringUtils;
  * @author Aaron Loes
  * @author Christian Tzolov
  * @author Jialin Chen
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -171,7 +172,16 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 
 	@Override
 	public void destroy() {
-		this.httpClient.close();
+		// The HttpClient is AutoCloseable only since Java 21.
+		// The cast to Object lets this pattern compile with Java 17 as the source level.
+		if ((Object) this.httpClient instanceof AutoCloseable autoCloseable) {
+			try {
+				autoCloseable.close();
+			}
+			catch (Exception ex) {
+				logger.debug(ex, "Failed to close the HttpClient");
+			}
+		}
 		super.destroy();
 	}
 
