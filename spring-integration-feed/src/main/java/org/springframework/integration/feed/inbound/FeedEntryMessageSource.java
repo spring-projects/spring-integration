@@ -49,6 +49,7 @@ import org.springframework.util.StringUtils;
  * @author Artem Bilan
  * @author Aaron Loes
  * @author Christian Tzolov
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -63,6 +64,8 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 	private final Queue<SyndEntry> entries = new ConcurrentLinkedQueue<>();
 
 	private final Lock monitor = new ReentrantLock();
+
+	private final HttpClient httpClient = HttpClient.newHttpClient();
 
 	private final Comparator<SyndEntry> syndEntryComparator =
 			Comparator.comparing(FeedEntryMessageSource::getLastModifiedDate,
@@ -165,9 +168,23 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 		this.initialized = true;
 	}
 
-	@Nullable
 	@Override
-	protected SyndEntry doReceive() {
+	public void destroy() {
+		// The HttpClient is AutoCloseable only since Java 21.
+		// The cast to Object lets this pattern compile with Java 17 as the source level.
+		if ((Object) this.httpClient instanceof AutoCloseable autoCloseable) {
+			try {
+				autoCloseable.close();
+			}
+			catch (Exception ex) {
+				logger.debug(ex, "Failed to close the HttpClient");
+			}
+		}
+		super.destroy();
+	}
+
+	@Override
+	protected @Nullable SyndEntry doReceive() {
 		Assert.isTrue(this.initialized,
 				"'FeedEntryReaderMessageSource' must be initialized before it can produce Messages.");
 		SyndEntry nextEntry;
@@ -256,10 +273,7 @@ public class FeedEntryMessageSource extends AbstractMessageSource<SyndEntry> {
 							.uri(this.feedUrl.toURI())
 							.build();
 
-			inputStream =
-					HttpClient.newHttpClient()
-							.send(request, HttpResponse.BodyHandlers.ofInputStream())
-							.body();
+			inputStream = this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream()).body();
 		}
 
 		try (inputStream) {
