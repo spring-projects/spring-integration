@@ -15,9 +15,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.amqp.core.QueueBuilder.Overflow;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.connection.CorrelationData.Confirm;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.beans.factory.BeanFactory;
@@ -40,6 +43,8 @@ import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.type;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.willDoNothing;
@@ -54,6 +59,7 @@ import static org.mockito.Mockito.verify;
  * @author Artem Bilan
  * @author Gunnar Hillert
  * @author Glenn Renfro
+ * @author WooSeung Kim
  *
  * @since 2.1
  *
@@ -201,6 +207,40 @@ public class AmqpOutboundEndpointTests implements RabbitTestContainer {
 				.isSameAs(message.getHeaders().getId());
 		assertThat(((NackedAmqpMessageException) nack.getPayload()).getNackReason()).isEqualTo("Confirm timed out");
 		endpoint.stop();
+	}
+
+	@Test
+	void brokerNackWithoutReasonIsSentToNackChannel() {
+		RabbitAdmin admin = new RabbitAdmin(this.connectionFactory);
+		Queue rejectQueue =
+				QueueBuilder.nonDurable().autoDelete().maxLength(1L).overflow(Overflow.rejectPublish).build();
+		String queueName = rejectQueue.getName();
+		AmqpOutboundEndpoint endpoint = new AmqpOutboundEndpoint(new RabbitTemplate(this.connectionFactory));
+		PollableChannel nacks = new QueueChannel();
+		endpoint.setRoutingKey(queueName);
+		endpoint.setConfirmNackChannel(nacks);
+		endpoint.setConfirmCorrelationExpressionString("payload");
+		endpoint.setBeanFactory(this.beanFactory);
+		endpoint.afterPropertiesSet();
+		admin.declareQueue(rejectQueue);
+		try {
+			endpoint.start();
+			endpoint.handleMessage(new GenericMessage<>("accepted"));
+			await().untilAsserted(() -> assertThat(admin.getQueueInfo(queueName).getMessageCount()).isEqualTo(1));
+			Message<?> rejected = new GenericMessage<>("rejected");
+			endpoint.handleMessage(rejected);
+			assertThat(nacks.receive(10_000))
+					.isInstanceOf(ErrorMessage.class)
+					.extracting(Message::getPayload)
+					.asInstanceOf(type(NackedAmqpMessageException.class))
+					.returns(rejected, NackedAmqpMessageException::getFailedMessage)
+					.returns("rejected", NackedAmqpMessageException::getCorrelationData)
+					.returns(null, NackedAmqpMessageException::getNackReason);
+		}
+		finally {
+			endpoint.stop();
+			admin.deleteQueue(queueName);
+		}
 	}
 
 	@Test

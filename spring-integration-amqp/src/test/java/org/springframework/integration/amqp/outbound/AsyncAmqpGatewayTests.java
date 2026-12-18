@@ -57,6 +57,7 @@ import static org.mockito.Mockito.spy;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author WooSeung Kim
  *
  * @since 4.3
  *
@@ -266,6 +267,40 @@ class AsyncAmqpGatewayTests implements RabbitTestContainer, TestApplicationConte
 
 		asyncTemplate.stop();
 		ccf.destroy();
+	}
+
+	@Test
+	void confirmCorrelationWithoutTemplateConfirms() {
+		CachingConnectionFactory ccf = new CachingConnectionFactory(RabbitTestContainer.amqpPort());
+		SimpleMessageListenerContainer receiver = new SimpleMessageListenerContainer(ccf);
+		receiver.setBeanName("receiver");
+		receiver.setQueueNames(ASYNC_QUEUE);
+		receiver.setMessageListener(
+				new MessageListenerAdapter((ReplyingMessageListener<String, String>) String::toUpperCase));
+		receiver.afterPropertiesSet();
+
+		AsyncAmqpOutboundGateway gateway =
+				new AsyncAmqpOutboundGateway(new AsyncRabbitTemplate(new RabbitTemplate(ccf)));
+		QueueChannel outputChannel = new QueueChannel();
+		gateway.setOutputChannel(outputChannel);
+		gateway.setConfirmCorrelationExpressionString("#this");
+		gateway.setExchangeName("");
+		gateway.setRoutingKey(ASYNC_QUEUE);
+		gateway.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		gateway.afterPropertiesSet();
+		try {
+			receiver.start();
+			gateway.start();
+			gateway.handleMessage(MessageBuilder.withPayload("request").build());
+			assertThat(outputChannel.receive(10_000))
+					.extracting(Message::getPayload)
+					.isEqualTo("REQUEST");
+		}
+		finally {
+			gateway.stop();
+			receiver.stop();
+			ccf.destroy();
+		}
 	}
 
 }
