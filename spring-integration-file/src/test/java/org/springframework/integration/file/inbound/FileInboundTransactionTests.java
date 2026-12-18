@@ -30,6 +30,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -87,22 +88,22 @@ public class FileInboundTransactionTests {
 			}
 		});
 		pseudoTx.start();
-		File file = new File(tmpDir, "si-test1/foo");
+		File file = new File(tmpDir, "si-test1/committed.txt");
 		file.createNewFile();
 		Message<?> result = successChannel.receive(60000);
 		assertThat(result).isNotNull();
 		assertThat(result.getPayload()).isEqualTo(Boolean.TRUE);
 		assertThat(file.delete()).isFalse();
 		crash.set(true);
-		file = new File(tmpDir, "si-test1/bar");
+		file = new File(tmpDir, "si-test1/rolledBack.txt");
 		file.createNewFile();
 		result = failureChannel.receive(60000);
 		assertThat(result).isNotNull();
 		assertThat(file.delete()).isTrue();
-		assertThat(result.getPayload()).isEqualTo("foo");
+		assertThat(result.getPayload()).isEqualTo("rolledBack");
 		assertThat(transactionManager.getCommitted()).isFalse();
 		assertThat(transactionManager.getRolledBack()).isFalse();
-		verify(fileListFilter).remove(new File(tmpDir, "si-test1/foo").getCanonicalFile());
+		verify(fileListFilter, timeout(10_000)).remove(new File(tmpDir, "si-test1/committed.txt").getCanonicalFile());
 
 		pseudoTx.stop();
 	}
@@ -118,7 +119,7 @@ public class FileInboundTransactionTests {
 			latch.countDown();
 		});
 		realTx.start();
-		File file = new File(tmpDir, "si-test2/baz");
+		File file = new File(tmpDir, "si-test2/committed.txt");
 		file.createNewFile();
 		Message<?> result = successChannel.receive(60000);
 		assertThat(result).isNotNull();
@@ -126,7 +127,7 @@ public class FileInboundTransactionTests {
 		assertThat(file.delete()).isTrue();
 		assertThat(transactionManager.getCommitted()).isTrue();
 		crash.set(true);
-		file = new File(tmpDir, "si-test2/qux");
+		file = new File(tmpDir, "si-test2/rolledBack.txt");
 		file.createNewFile();
 		result = failureChannel.receive(60000);
 		assertThat(result).isNotNull();
