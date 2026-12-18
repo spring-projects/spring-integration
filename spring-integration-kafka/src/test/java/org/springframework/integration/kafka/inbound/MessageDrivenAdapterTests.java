@@ -178,7 +178,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		ProducerFactory<Integer, String> pf = new DefaultKafkaProducerFactory<>(senderProps);
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic1);
-		template.sendDefault(0, 1487694048607L, 1, "foo");
+		template.sendDefault(0, 1487694048607L, 1, "testPayload");
 
 		Message<?> received = out.receive(10000);
 		assertThat(received).isNotNull();
@@ -225,7 +225,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		});
 		PollableChannel errors = new QueueChannel();
 		adapter.setErrorChannel(errors);
-		template.sendDefault(1, "bar");
+		template.sendDefault(1, "failedPayload");
 		Message<?> error = errors.receive(10000);
 		assertThat(error).isNotNull();
 		assertThat(error.getPayload()).isInstanceOf(ConversionException.class);
@@ -272,7 +272,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		ProducerFactory<Integer, String> pf = new DefaultKafkaProducerFactory<>(senderProps);
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic4);
-		Message<?> msg = MessageBuilder.withPayload("foo").setHeader(KafkaHeaders.KEY, 1).build();
+		Message<?> msg = MessageBuilder.withPayload("testPayload").setHeader(KafkaHeaders.KEY, 1).build();
 		NullChannel component = new NullChannel();
 		component.setBeanName("myNullChannel");
 		msg = MessageHistory.write(msg, component);
@@ -346,7 +346,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		DefaultKafkaProducerFactory<Integer, String> pf = new DefaultKafkaProducerFactory<>(senderProps);
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic6);
-		template.sendDefault(1, "foo");
+		template.sendDefault(1, "testPayload");
 
 		assertThat(retryCountLatch.await(10, TimeUnit.SECONDS)).isTrue();
 
@@ -390,7 +390,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		ProducerFactory<Integer, String> pf = new DefaultKafkaProducerFactory<>(senderProps);
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic5);
-		template.sendDefault(1, "foo");
+		template.sendDefault(1, "testPayload");
 
 		Message<?> received = errorChannel.receive(10000);
 		assertThat(received).isInstanceOf(ErrorMessage.class);
@@ -453,8 +453,9 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		ProducerFactory<Integer, String> pf = new DefaultKafkaProducerFactory<>(senderProps);
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic2);
-		template.sendDefault(0, 1487694048607L, 1, "foo");
-		template.sendDefault(0, 1487694048608L, 1, "bar");
+		template.sendDefault(0, 1487694048607L, 1, "first");
+		template.sendDefault(0, 1487694048608L, 1, "second");
+		template.flush();
 
 		adapter.start();
 		ContainerTestUtils.waitForAssignment(container, 1);
@@ -499,8 +500,9 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		});
 		PollableChannel errors = new QueueChannel();
 		adapter.setErrorChannel(errors);
-		template.sendDefault(0, 1487694048607L, 1, "foo");
-		template.sendDefault(0, 1487694048608L, 1, "bar");
+		template.sendDefault(0, 1487694048607L, 1, "first");
+		template.sendDefault(0, 1487694048608L, 1, "second");
+		template.flush();
 
 		adapter.start();
 		ContainerTestUtils.waitForAssignment(container, 1);
@@ -541,9 +543,9 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic3);
 		Headers kHeaders = new RecordHeaders();
-		MessageHeaders siHeaders = new MessageHeaders(Collections.singletonMap("foo", "bar"));
+		MessageHeaders siHeaders = new MessageHeaders(Collections.singletonMap("customHeader", "customValue"));
 		new JsonKafkaHeaderMapper().fromHeaders(siHeaders, kHeaders);
-		template.send(new ProducerRecord<>(topic3, 0, 1487694048607L, 1, "{\"bar\":\"baz\"}", kHeaders));
+		template.send(new ProducerRecord<>(topic3, 0, 1487694048607L, 1, "{\"name\":\"test\"}", kHeaders));
 
 		Message<?> received = out.receive(10000);
 		assertThat(received).isNotNull();
@@ -556,7 +558,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 				.containsEntry(KafkaHeaders.OFFSET, 0L)
 				.containsEntry(KafkaHeaders.RECEIVED_TIMESTAMP, 1487694048607L)
 				.containsEntry(KafkaHeaders.TIMESTAMP_TYPE, "CREATE_TIME")
-				.containsEntry("foo", "bar");
+				.containsEntry("customHeader", "customValue");
 
 		assertThat(received.getPayload()).isInstanceOf(Map.class);
 
@@ -568,15 +570,15 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 	void testInboundJsonWithPayload(EmbeddedKafkaBroker embeddedKafka) {
 		Map<String, Object> props = KafkaTestUtils.consumerProps(embeddedKafka, "test7", true);
 		props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-		DefaultKafkaConsumerFactory<Integer, Foo> cf = new DefaultKafkaConsumerFactory<>(props);
+		DefaultKafkaConsumerFactory<Integer, Person> cf = new DefaultKafkaConsumerFactory<>(props);
 		ContainerProperties containerProps = new ContainerProperties(topic6);
-		KafkaMessageListenerContainer<Integer, Foo> container =
+		KafkaMessageListenerContainer<Integer, Person> container =
 				new KafkaMessageListenerContainer<>(cf, containerProps);
 
-		KafkaMessageDrivenChannelAdapter<Integer, Foo> adapter = register(Kafka
+		KafkaMessageDrivenChannelAdapter<Integer, Person> adapter = register(Kafka
 				.messageDrivenChannelAdapter(container, ListenerMode.record)
 				.recordMessageConverter(new StringJacksonJsonMessageConverter())
-				.payloadType(Foo.class)
+				.payloadType(Person.class)
 				.getObject());
 		QueueChannel out = new QueueChannel();
 		adapter.setOutputChannel(out);
@@ -591,10 +593,10 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic6);
 		Headers kHeaders = new RecordHeaders();
-		MessageHeaders siHeaders = new MessageHeaders(Collections.singletonMap("foo", "bar"));
+		MessageHeaders siHeaders = new MessageHeaders(Collections.singletonMap("customHeader", "customValue"));
 		new JsonKafkaHeaderMapper().fromHeaders(siHeaders, kHeaders);
 
-		template.sendDefault(1, "{\"bar\":\"baz\"}");
+		template.sendDefault(1, "{\"name\":\"test\"}");
 
 		Message<?> received = out.receive(10000);
 		assertThat(received).isNotNull();
@@ -607,8 +609,8 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		assertThat((Long) headers.get(KafkaHeaders.RECEIVED_TIMESTAMP)).isGreaterThan(0L);
 		assertThat(headers.get(KafkaHeaders.TIMESTAMP_TYPE)).isEqualTo("CREATE_TIME");
 
-		assertThat(received.getPayload()).isInstanceOf(Foo.class);
-		assertThat(received.getPayload()).isEqualTo(new Foo("baz"));
+		assertThat(received.getPayload()).isInstanceOf(Person.class);
+		assertThat(received.getPayload()).isEqualTo(new Person("test"));
 
 		adapter.stop();
 		pf.reset();
@@ -621,9 +623,9 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		Consumer<Integer, String> consumer = mock();
 		given(cf.createConsumer(eq("testPauseResumeGroup"), eq("clientId"), isNull(), any())).willReturn(consumer);
 		final Map<TopicPartition, List<ConsumerRecord<Integer, String>>> records = new HashMap<>();
-		records.put(new TopicPartition("foo", 0), Arrays.asList(
-				new ConsumerRecord<>("foo", 0, 0L, 1, "foo"),
-				new ConsumerRecord<>("foo", 0, 1L, 1, "bar")));
+		records.put(new TopicPartition("pauseResumeTopic", 0), Arrays.asList(
+				new ConsumerRecord<>("pauseResumeTopic", 0, 0L, 1, "first"),
+				new ConsumerRecord<>("pauseResumeTopic", 0, 1L, 1, "second")));
 		ConsumerRecords<Integer, String> consumerRecords = new ConsumerRecords<>(records, Map.of());
 		ConsumerRecords<Integer, String> emptyRecords = new ConsumerRecords<>(Collections.emptyMap(), Map.of());
 		AtomicBoolean first = new AtomicBoolean(true);
@@ -638,7 +640,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		}).given(consumer).commitSync(anyMap(), any());
 		given(consumer.assignment()).willReturn(records.keySet());
 		given(consumer.paused()).willReturn(records.keySet());
-		TopicPartitionOffset[] topicPartition = {new TopicPartitionOffset("foo", 0)};
+		TopicPartitionOffset[] topicPartition = {new TopicPartitionOffset("pauseResumeTopic", 0)};
 		ContainerProperties containerProps = new ContainerProperties(topicPartition);
 		containerProps.setAckMode(ContainerProperties.AckMode.RECORD);
 		containerProps.setClientId("clientId");
@@ -670,7 +672,7 @@ class MessageDrivenAdapterTests implements TestApplicationContextAware {
 		adapter.stop();
 	}
 
-	record Foo(String bar) {
+	record Person(String name) {
 
 	}
 
