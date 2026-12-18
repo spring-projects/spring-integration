@@ -58,7 +58,7 @@ allprojects {
             'https://docs.spring.io/spring-framework/docs/current/javadoc-api',
             'https://docs.spring.io/spring-amqp/docs/current/api/',
             'https://docs.spring.io/spring-data/data-mongo/docs/current/api/',
-            'https://docs.spring.io/spring-data/data-redis/docs/current/api/',
+            'https://docs.spring.io/spring-data/redis/reference/api/java/',
             'https://docs.spring.io/spring-ws/docs/current/api/'
     ] as String[]
 
