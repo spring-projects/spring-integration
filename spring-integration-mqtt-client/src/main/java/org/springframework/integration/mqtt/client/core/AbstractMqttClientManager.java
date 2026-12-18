@@ -56,11 +56,15 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	protected final Set<ConnectCallback> connectCallbacks = Collections.synchronizedSet(new HashSet<>());
 
 	/**
-	 * Whether this client manager has been started and not stopped since.
-	 * While it is {@code false}, automatic reconnects of the client are cancelled.
-	 * @since 7.2.1
+	 * Whether {@code stop()} has been called and {@code start()} has not been called since.
+	 * While it is {@code true}, automatic reconnects of the client are cancelled,
+	 * and a client that still connects is disconnected right away.
+	 * A subclass that overrides {@code start()} without calling {@code super.start()} must set it to {@code false}
+	 * while holding the {@link #lock}, and then connect only if the client is neither connected nor reconnecting.
+	 * Otherwise, the client is disconnected again when such a manager is started after {@code stop()}.
+	 * @since 7.2.2
 	 */
-	protected final AtomicBoolean running = new AtomicBoolean();
+	protected final AtomicBoolean stopRequested = new AtomicBoolean();
 
 	protected final C mqttClientConfig;
 
@@ -128,7 +132,7 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 		}
 
 		// Added last, so it overrides any reconnect decision made by the listeners above.
-		return builder.addDisconnectedListener(this::stopReconnectIfNotRunning);
+		return builder.addDisconnectedListener(this::stopReconnectIfStopRequested);
 	}
 
 	/**
@@ -138,8 +142,8 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	 * if it fails, it ends up here; if it succeeds, the client is disconnected in onConnected().
 	 * @param context the disconnected context.
 	 */
-	private void stopReconnectIfNotRunning(MqttClientDisconnectedContext context) {
-		if (!this.running.get()) {
+	private void stopReconnectIfStopRequested(MqttClientDisconnectedContext context) {
+		if (this.stopRequested.get()) {
 			context.getReconnector().reconnect(false);
 		}
 	}
@@ -150,12 +154,12 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	 * and {@code start()} decides whether to connect under the same lock,
 	 * so either {@code start()} or this method connects the client, but not both.
 	 * @param connect the blocking connect of the client.
-	 * @since 7.2.1
+	 * @since 7.2.2
 	 */
 	protected void connectIfStartedWhileDisconnecting(Runnable connect) {
 		this.lock.lock();
 		try {
-			if (this.running.get() && this.mqttClient.getState() == MqttClientState.DISCONNECTED) {
+			if (!this.stopRequested.get() && this.mqttClient.getState() == MqttClientState.DISCONNECTED) {
 				connect.run();
 			}
 		}
@@ -216,14 +220,16 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	}
 
 	/**
-	 * Return {@code true} if this manager is started and its client is connected or reconnecting.
+	 * Return {@code true} if this manager is not stopped and its client is connected or reconnecting.
 	 * A reconnecting client must be reported as running, so the application context calls
 	 * {@code stop()} on it during shutdown.
+	 * It does not depend on {@code start()}, so a subclass that connects the client in its own {@code start()}
+	 * is reported as running as well.
 	 * @return whether this manager is running.
 	 */
 	@Override
 	public boolean isRunning() {
-		return this.running.get() && this.mqttClient.getState().isConnectedOrReconnect();
+		return !this.stopRequested.get() && this.mqttClient.getState().isConnectedOrReconnect();
 	}
 
 	@Override
