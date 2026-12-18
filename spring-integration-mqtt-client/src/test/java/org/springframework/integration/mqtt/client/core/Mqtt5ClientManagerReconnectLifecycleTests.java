@@ -13,7 +13,7 @@ import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
  *
  * @author Byeonghun Hwang
  *
- * @since 7.2.1
+ * @since 7.2.2
  */
 class Mqtt5ClientManagerReconnectLifecycleTests extends AbstractClientManagerReconnectLifecycleTests<Mqtt5Client> {
 
@@ -24,6 +24,33 @@ class Mqtt5ClientManagerReconnectLifecycleTests extends AbstractClientManagerRec
 	@Override
 	protected Mqtt5ClientManager createClientManager(MqttClientBuilder clientBuilder) {
 		return new Mqtt5ClientManager(clientBuilder.useMqttVersion5().build().getConfig());
+	}
+
+	@Override
+	protected Mqtt5ClientManager createClientManagerWithAsyncStart(MqttClientBuilder clientBuilder,
+			boolean clearStopRequested) {
+
+		return new Mqtt5ClientManager(clientBuilder.useMqttVersion5().build().getConfig()) {
+
+			@Override
+			public void start() {
+				if (!clearStopRequested) {
+					getClient().toAsync().connect(getMqttConnect());
+					return;
+				}
+				this.lock.lock();
+				try {
+					this.stopRequested.set(false);
+					if (!getClient().getState().isConnectedOrReconnect()) {
+						getClient().toAsync().connect(getMqttConnect());
+					}
+				}
+				finally {
+					this.lock.unlock();
+				}
+			}
+
+		};
 	}
 
 	@Override

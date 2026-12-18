@@ -35,12 +35,14 @@ import static org.awaitility.Awaitility.await;
 /**
  * Verifies that stopping a client manager while its client is waiting for an automatic reconnect
  * ends the reconnect cycle, and that starting it again leaves the client connected.
+ * Also verifies that a client manager whose {@code start()} does not call {@code super.start()}
+ * keeps its connection and is stopped the same way.
  *
  * @param <C> the MQTT client type
  *
  * @author Byeonghun Hwang
  *
- * @since 7.2.1
+ * @since 7.2.2
  */
 abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient>
 		implements MqttContainerTest, ToxiproxyContainerTest {
@@ -60,6 +62,15 @@ abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient
 	}
 
 	protected abstract AbstractMqttClientManager<C, ?> createClientManager(MqttClientBuilder clientBuilder);
+
+	/**
+	 * Create a client manager whose {@code start()} connects asynchronously and does not call {@code super.start()}.
+	 * @param clientBuilder the builder of the client configuration.
+	 * @param clearStopRequested whether {@code start()} clears the stop request of the client manager.
+	 * @return the client manager.
+	 */
+	protected abstract AbstractMqttClientManager<C, ?> createClientManagerWithAsyncStart(
+			MqttClientBuilder clientBuilder, boolean clearStopRequested);
 
 	protected abstract void disconnect(C client);
 
@@ -184,7 +195,84 @@ abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient
 		awaitStaysDisconnected();
 	}
 
+	@Test
+	void managerNotCallingSuperStartKeepsConnectionAndReconnects() throws Exception {
+		AbstractMqttClientManager<C, ?> clientManager =
+				createClientManagerWithAsyncStart(clientBuilder(100, 1000), false);
+		var callbackCalled = new CountDownLatch(1);
+		clientManager.addCallback(connectedContext -> callbackCalled.countDown());
+
+		startContext(clientManager);
+
+		assertThat(callbackCalled.await(10, TimeUnit.SECONDS)).isTrue();
+		awaitStaysConnected();
+		assertThat(clientManager.isRunning()).isTrue();
+
+		this.toxiproxy.disable();
+		awaitReconnecting();
+		assertThat(clientManager.isRunning()).isTrue();
+		this.toxiproxy.enable();
+		awaitConnected();
+	}
+
+	@Test
+	void closeWhileReconnectingEndsReconnectCycleOfManagerNotCallingSuperStart() throws IOException {
+		startContext(createClientManagerWithAsyncStart(clientBuilder(100, 1000), false));
+		this.toxiproxy.disable();
+		awaitReconnecting();
+
+		this.context.close();
+
+		awaitDisconnected();
+		this.toxiproxy.enable();
+		awaitStaysDisconnected();
+	}
+
+	@Test
+	void restartWhileReconnectingResumesReconnectOfManagerClearingStopRequest() throws IOException {
+		// The reconnect delay must outlast stop() and start(), so the scheduled reconnect is still pending.
+		AbstractMqttClientManager<C, ?> clientManager =
+				createClientManagerWithAsyncStart(clientBuilder(2000, 2000), true);
+		startContext(clientManager);
+		this.toxiproxy.disable();
+		awaitReconnecting();
+
+		this.context.stop();
+		this.context.start();
+		this.toxiproxy.enable();
+
+		awaitConnected();
+		awaitStaysConnected();
+		assertThat(clientManager.isRunning()).isTrue();
+	}
+
+	@Test
+	void restartAfterStopConnectsManagerClearingStopRequestAgain() throws Exception {
+		AbstractMqttClientManager<C, ?> clientManager =
+				createClientManagerWithAsyncStart(clientBuilder(100, 1000), true);
+		startContext(clientManager);
+
+		this.context.stop();
+		awaitDisconnected();
+		var callbackCalled = new CountDownLatch(1);
+		clientManager.addCallback(connectedContext -> callbackCalled.countDown());
+		this.context.start();
+
+		assertThat(callbackCalled.await(10, TimeUnit.SECONDS)).isTrue();
+		awaitStaysConnected();
+		assertThat(clientManager.isRunning()).isTrue();
+	}
+
 	private AbstractMqttClientManager<C, ?> startClientManager(long initialDelayMillis, long maxDelayMillis,
+			MqttClientDisconnectedListener... disconnectedListeners) {
+
+		AbstractMqttClientManager<C, ?> clientManager =
+				createClientManager(clientBuilder(initialDelayMillis, maxDelayMillis, disconnectedListeners));
+		startContext(clientManager);
+		return clientManager;
+	}
+
+	private MqttClientBuilder clientBuilder(long initialDelayMillis, long maxDelayMillis,
 			MqttClientDisconnectedListener... disconnectedListeners) {
 
 		MqttClientBuilder clientBuilder = MqttClient.builder()
@@ -197,20 +285,32 @@ abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient
 		for (MqttClientDisconnectedListener disconnectedListener : disconnectedListeners) {
 			clientBuilder = clientBuilder.addDisconnectedListener(disconnectedListener);
 		}
-		AbstractMqttClientManager<C, ?> clientManager = createClientManager(clientBuilder);
+		return clientBuilder;
+	}
+
+	private void startContext(AbstractMqttClientManager<C, ?> clientManager) {
 		this.context = new AnnotationConfigApplicationContext();
 		this.context.registerBean("clientManager", AbstractMqttClientManager.class, () -> clientManager);
 		this.context.addApplicationListener(
 				(ApplicationListener<MqttConnectionFailedEvent>) this.connectionFailedEvents::add);
 		this.context.refresh();
 		this.client = clientManager.getClient();
-		assertThat(this.client.getState()).isEqualTo(MqttClientState.CONNECTED);
-		return clientManager;
+		// A client manager that connects asynchronously is not connected yet when the context has been refreshed.
+		awaitConnected();
 	}
 
 	private void awaitReconnecting() {
 		await().atMost(Duration.ofSeconds(30)).until(() -> this.client.getState().isConnectedOrReconnect()
 				&& !this.client.getState().isConnected());
+	}
+
+	private void awaitConnected() {
+		await().atMost(Duration.ofSeconds(10)).until(() -> this.client.getState() == MqttClientState.CONNECTED);
+	}
+
+	private void awaitStaysConnected() {
+		await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(5))
+				.until(() -> this.client.getState() == MqttClientState.CONNECTED);
 	}
 
 	private void awaitDisconnected() {
