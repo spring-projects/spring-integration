@@ -31,6 +31,7 @@ import org.springframework.util.StringUtils;
  * @author Oleg Zhurakousky
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -126,8 +127,8 @@ abstract class AbstractAmqpInboundAdapterParser extends AbstractSingleBeanDefini
 			if (StringUtils.hasText(element.getAttribute("concurrent-consumers"))) {
 				readerContext.error("'consumers-per-queue' and 'concurrent-consumers' are mutually exclusive", element);
 			}
-			if (StringUtils.hasText(element.getAttribute("tx-size"))) {
-				readerContext.error("'tx-size' is not allowed with 'consumers-per-queue'", element);
+			if (StringUtils.hasText(element.getAttribute("batch-size"))) {
+				readerContext.error("'batch-size' is not allowed with 'consumers-per-queue'", element);
 			}
 			if (StringUtils.hasText(element.getAttribute("receive-timeout"))) {
 				readerContext.error("'receive-timeout' is not allowed with 'consumers-per-queue'", element);
