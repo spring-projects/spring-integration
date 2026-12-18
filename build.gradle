@@ -155,7 +155,7 @@ subprojects { subproject ->
 
     tasks.withType(JavaCompile).configureEach {
         options.fork = true
-        sourceCompatibility = JavaVersion.VERSION_17
+		options.release = 17
         options.encoding = 'UTF-8'
     }
 
