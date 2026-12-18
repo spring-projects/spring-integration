@@ -1,6 +1,7 @@
 name: Test Release
 
-description: 'Runs `./gradlew check` for the release train.
+description: 'Runs `./gradlew check --no-parallel` for the release train.
+The `--no-parallel` keeps modules from running their tests (embedded brokers, Testcontainers) concurrently on the small release train runner.
 The artifacts of projects earlier in the train are resolved from the `RELEASE_TRAIN_MAVEN_REPOSITORY_URL` (with `RELEASE_TRAIN_MAVEN_REPOSITORY_USERNAME`/`RELEASE_TRAIN_MAVEN_REPOSITORY_PASSWORD`) env.
 The dependencies are resolved via the Maven proxy with `ARTIFACTORY_USERNAME`/`ARTIFACTORY_PASSWORD` env.
 All the mentioned env are expected from the generated `release-train-test.yml` workflow step calling the project local `release-train-test` action.'
@@ -10,4 +11,4 @@ runs:
   steps:
     - name: Test Release
       shell: bash
-      run: ./gradlew check --init-script "$GITHUB_ACTION_PATH/release-train.init.gradle"
+      run: ./gradlew check --no-parallel --init-script "$GITHUB_ACTION_PATH/release-train.init.gradle"
