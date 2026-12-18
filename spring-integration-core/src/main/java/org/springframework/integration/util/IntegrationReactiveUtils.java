@@ -6,6 +6,7 @@
 package org.springframework.integration.util;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 
 import io.micrometer.context.ContextSnapshotFactory;
@@ -133,8 +134,16 @@ public final class IntegrationReactiveUtils {
 	 */
 	@SuppressWarnings("NullAway")
 	public static <T> Flux<Message<T>> messageSourceToFlux(MessageSource<T> messageSource) {
-		return Mono.<Message<T>>create(monoSink ->
-						monoSink.onRequest((value) -> monoSink.success(messageSource.receive())))
+		return Mono.<Message<T>>create(monoSink -> {
+					AtomicBoolean cancelled = new AtomicBoolean();
+					// The sink might be cancelled before this callback: the 'onRequest()' then is called immediately
+					monoSink.onCancel(() -> cancelled.set(true));
+					monoSink.onRequest((value) -> {
+						if (!cancelled.get()) {
+							monoSink.success(messageSource.receive());
+						}
+					});
+				})
 				.doOnError(MessagingException.class,
 						(ex) -> {
 							Message<?> failedMessage = ex.getFailedMessage();
