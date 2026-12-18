@@ -8,14 +8,17 @@ package org.springframework.integration.mqtt.client.core;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.MqttClientBuilder;
 import com.hivemq.client.mqtt.MqttClientConfig;
+import com.hivemq.client.mqtt.MqttClientState;
 import com.hivemq.client.mqtt.lifecycle.MqttClientAutoReconnect;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedListener;
+import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedListener;
 
 import org.springframework.beans.factory.InitializingBean;
@@ -23,6 +26,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ApplicationEventPublisherAware;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.core.log.LogAccessor;
+import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEvent;
 
 /**
  * Abstract class for MQTT client managers which can be a base for any common v3/v5 client manager implementation.
@@ -32,6 +36,7 @@ import org.springframework.core.log.LogAccessor;
  * @param <C> MQTT client config
  *
  * @author Jiandong Ma
+ * @author Byeonghun Hwang
  *
  * @since 7.2
  */
@@ -49,6 +54,17 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	protected final Lock lock = new ReentrantLock();
 
 	protected final Set<ConnectCallback> connectCallbacks = Collections.synchronizedSet(new HashSet<>());
+
+	/**
+	 * Whether {@code stop()} has been called and {@code start()} has not been called since.
+	 * While it is {@code true}, automatic reconnects of the client are cancelled,
+	 * and a client that still connects is disconnected right away.
+	 * A subclass that overrides {@code start()} without calling {@code super.start()} must set it to {@code false}
+	 * while holding the {@link #lock}, and then connect only if the client is neither connected nor reconnecting.
+	 * Otherwise, the client is disconnected again when such a manager is started after {@code stop()}.
+	 * @since 7.2.2
+	 */
+	protected final AtomicBoolean stopRequested = new AtomicBoolean();
 
 	protected final C mqttClientConfig;
 
@@ -115,7 +131,45 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 			builder = builder.addDisconnectedListener(disconnectedListener);
 		}
 
-		return builder;
+		// Added last, so it overrides any reconnect decision made by the listeners above.
+		return builder.addDisconnectedListener(this::stopReconnectIfStopRequested);
+	}
+
+	/**
+	 * The HiveMQ client throws "not connected" on disconnect() while it is waiting for a reconnect,
+	 * so a stopped manager cancels the reconnect on the next disconnected event instead.
+	 * A reconnect already scheduled before stop() still runs once:
+	 * if it fails, it ends up here; if it succeeds, the client is disconnected in onConnected().
+	 * @param context the disconnected context.
+	 */
+	private void stopReconnectIfStopRequested(MqttClientDisconnectedContext context) {
+		if (this.stopRequested.get()) {
+			context.getReconnector().reconnect(false);
+		}
+	}
+
+	/**
+	 * Connect the client again if {@code start()} was called while {@code onConnected()} was disconnecting it.
+	 * The HiveMQ client completes a disconnect only after its disconnected listeners have run and its state is final,
+	 * and {@code start()} decides whether to connect under the same lock,
+	 * so either {@code start()} or this method connects the client, but not both.
+	 * @param connect the blocking connect of the client.
+	 * @since 7.2.2
+	 */
+	protected void connectIfStartedWhileDisconnecting(Runnable connect) {
+		this.lock.lock();
+		try {
+			if (!this.stopRequested.get() && this.mqttClient.getState() == MqttClientState.DISCONNECTED) {
+				connect.run();
+			}
+		}
+		catch (RuntimeException ex) {
+			this.applicationEventPublisher.publishEvent(new MqttConnectionFailedEvent(this, ex));
+			this.logger.error(ex, "Could not connect the client after start()");
+		}
+		finally {
+			this.lock.unlock();
+		}
 	}
 
 	@Override
@@ -165,9 +219,17 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 		return this.phase;
 	}
 
+	/**
+	 * Return {@code true} if this manager is not stopped and its client is connected or reconnecting.
+	 * A reconnecting client must be reported as running, so the application context calls
+	 * {@code stop()} on it during shutdown.
+	 * It does not depend on {@code start()}, so a subclass that connects the client in its own {@code start()}
+	 * is reported as running as well.
+	 * @return whether this manager is running.
+	 */
 	@Override
 	public boolean isRunning() {
-		return isConnected();
+		return !this.stopRequested.get() && this.mqttClient.getState().isConnectedOrReconnect();
 	}
 
 	@Override

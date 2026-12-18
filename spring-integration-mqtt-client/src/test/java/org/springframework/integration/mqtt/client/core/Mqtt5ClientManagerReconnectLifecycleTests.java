@@ -1,0 +1,61 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.integration.mqtt.client.core;
+
+import com.hivemq.client.mqtt.MqttClientBuilder;
+import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
+
+/**
+ * Runs the reconnect lifecycle tests against the {@link Mqtt5ClientManager}.
+ *
+ * @author Byeonghun Hwang
+ *
+ * @since 7.2.2
+ */
+class Mqtt5ClientManagerReconnectLifecycleTests extends AbstractClientManagerReconnectLifecycleTests<Mqtt5Client> {
+
+	Mqtt5ClientManagerReconnectLifecycleTests() {
+		super(PROXY_PORT_FOR_MQTT + 1);
+	}
+
+	@Override
+	protected Mqtt5ClientManager createClientManager(MqttClientBuilder clientBuilder) {
+		return new Mqtt5ClientManager(clientBuilder.useMqttVersion5().build().getConfig());
+	}
+
+	@Override
+	protected Mqtt5ClientManager createClientManagerWithAsyncStart(MqttClientBuilder clientBuilder,
+			boolean clearStopRequested) {
+
+		return new Mqtt5ClientManager(clientBuilder.useMqttVersion5().build().getConfig()) {
+
+			@Override
+			public void start() {
+				if (!clearStopRequested) {
+					getClient().toAsync().connect(getMqttConnect());
+					return;
+				}
+				this.lock.lock();
+				try {
+					this.stopRequested.set(false);
+					if (!getClient().getState().isConnectedOrReconnect()) {
+						getClient().toAsync().connect(getMqttConnect());
+					}
+				}
+				finally {
+					this.lock.unlock();
+				}
+			}
+
+		};
+	}
+
+	@Override
+	protected void disconnect(Mqtt5Client client) {
+		client.toBlocking().disconnect();
+	}
+
+}
