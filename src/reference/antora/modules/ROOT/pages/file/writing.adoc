@@ -52,6 +52,38 @@ It is used as a second constructor argument for `File(File parent, String child)
 However, in the past we did not create (`mkdirs()`) directories for the child path, assuming only the file name.
 This approach is useful for cases when we need to restore the file system tree to match the source directory -- for example, when unzipping the archive and saving all the files in the target directory in the original order.
 
+[[file-writing-file-names-collisions]]
+=== Avoiding File Name Collisions
+
+The `FileNameGenerator` runs before the handler checks whether the destination file exists, so it is the place to decide what a name that is already taken should look like.
+The `mode` attribute only decides what happens once the name is known (see <<file-writing-destination-exists>>).
+
+Because the generator receives the message, you can implement any naming policy the target system needs.
+For example, you can:
+
+* append a timestamp to every name, so that repeated writes of the same name do not overwrite each other;
+* keep the name stable and let `mode` decide: `FAIL` fails when the name is already taken, `REPLACE` overwrites the file, and `APPEND` appends to it.
+
+The following generator inserts the current time in milliseconds into every file name, before the extension:
+
+[source, java]
+----
+@Bean
+public FileNameGenerator timestampingFileNameGenerator() {
+    DefaultFileNameGenerator delegate = new DefaultFileNameGenerator();
+    return message -> {
+        String name = delegate.generateFileName(message);
+        int extension = name.lastIndexOf('.');
+        String timestamp = "." + System.currentTimeMillis();
+        return extension < 0
+                ? name + timestamp
+                : name.substring(0, extension) + timestamp + name.substring(extension);
+    };
+}
+----
+
+In the XML namespace, such a bean is referenced through the `filename-generator` attribute described earlier in this section.
+
 [[file-writing-output-directory]]
 == Specifying the Output Directory
 
