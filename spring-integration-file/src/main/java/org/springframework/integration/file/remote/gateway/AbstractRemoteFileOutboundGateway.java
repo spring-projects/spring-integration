@@ -69,10 +69,17 @@ import org.springframework.util.StringUtils;
  * @author Mauro Molinari
  * @author Jooyoung Pyoung
  * @author Jiwoo Lee
+ * @author Glenn Renfro
  *
  * @since 2.1
  */
 public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReplyProducingMessageHandler {
+
+	/**
+	 * The default maximum number of directory levels traversed by recursive operations.
+	 * @since 7.3
+	 */
+	public static final int DEFAULT_MAX_RECURSION_DEPTH = 100;
 
 	private final Set<Option> options = new HashSet<>();
 
@@ -120,6 +127,8 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 	private @Nullable Integer chmod;
 
 	private boolean remoteFileTemplateExplicitlySet;
+
+	private int maxRecursionDepth = DEFAULT_MAX_RECURSION_DEPTH;
 
 	/**
 	 * Construct an instance using the provided session factory and callback for
@@ -531,6 +540,20 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 	public void setChmodOctal(String chmod) {
 		Assert.notNull(chmod, "'chmod' cannot be null");
 		setChmod(Integer.parseInt(chmod, 8)); // NOSONAR octal radix
+	}
+
+	/**
+	 * Set the maximum number of directory levels below the requested directory
+	 * that recursive ({@link Option#RECURSIVE}) {@code ls} and {@code mget} operations traverse.
+	 * Exceeding this depth fails the operation, protecting against remote servers
+	 * reporting an unbounded directory nesting (for example, {@code d/d/d/...}).
+	 * Defaults to {@value #DEFAULT_MAX_RECURSION_DEPTH}.
+	 * @param maxRecursionDepth the maximum recursion depth; must be greater than 0.
+	 * @since 7.3
+	 */
+	public void setMaxRecursionDepth(int maxRecursionDepth) {
+		Assert.isTrue(maxRecursionDepth > 0, "'maxRecursionDepth' must be greater than 0");
+		this.maxRecursionDepth = maxRecursionDepth;
 	}
 
 	/**
@@ -1012,7 +1035,7 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 	 * @throws IOException the IO exception during performing remote command
 	 */
 	protected List<?> ls(Message<?> message, Session<F> session, @Nullable String dir) throws IOException {
-		List<F> lsFiles = listFilesInRemoteDir(session, dir, "");
+		List<F> lsFiles = listFilesInRemoteDir(session, dir, "", 0);
 		if (!this.options.contains(Option.LINKS)) {
 			purgeLinks(lsFiles);
 		}
@@ -1041,10 +1064,14 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 		}
 	}
 
-	private List<F> listFilesInRemoteDir(Session<F> session, @Nullable String directory, String subDirectory)
-			throws IOException {
+	private List<F> listFilesInRemoteDir(Session<F> session, @Nullable String directory, String subDirectory,
+			int depth) throws IOException {
 
 		String remoteDirectory = buildRemotePath(directory, subDirectory);
+		if (depth > this.maxRecursionDepth) {
+			throw new IllegalStateException("Maximum recursion depth of " + this.maxRecursionDepth
+					+ " exceeded at '" + remoteDirectory + "'");
+		}
 
 		F[] list = session.list(remoteDirectory);
 		List<F> files;
@@ -1057,7 +1084,7 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 		if (!ObjectUtils.isEmpty(files)) {
 			List<F> lsFiles = new ArrayList<>(files.size());
 			for (F file : files) {
-				processFile(session, directory, subDirectory, lsFiles, this.options.contains(Option.RECURSIVE), file);
+				processFile(session, directory, subDirectory, lsFiles, this.options.contains(Option.RECURSIVE), file, depth);
 			}
 			return lsFiles;
 		}
@@ -1089,7 +1116,7 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 	}
 
 	private void processFile(Session<F> session, @Nullable String directory, String subDirectory, // NOSONAR - complexity
-			List<F> lsFiles, boolean recursion, F file) throws IOException {
+			List<F> lsFiles, boolean recursion, F file, int depth) throws IOException {
 
 		F fileToAdd = file;
 		if (recursion && StringUtils.hasText(subDirectory)) {
@@ -1113,7 +1140,7 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 
 		if (recursion && isDirectory && !isDots) {
 			lsFiles.addAll(listFilesInRemoteDir(session, directory,
-					fileName + this.remoteFileTemplate.getRemoteFileSeparator()));
+					fileName + this.remoteFileTemplate.getRemoteFileSeparator(), depth + 1));
 		}
 	}
 

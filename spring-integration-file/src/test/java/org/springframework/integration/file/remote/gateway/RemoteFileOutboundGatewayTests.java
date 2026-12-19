@@ -21,11 +21,14 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.expression.common.LiteralExpression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.integration.file.FileHeaders;
@@ -45,6 +48,7 @@ import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.support.GenericMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatException;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -62,6 +66,7 @@ import static org.mockito.Mockito.when;
  * @author Liu Jiong
  * @author Artem Bilan
  * @author Jooyoung Pyoung
+ * @author Glenn Renfro
  *
  * @since 2.1
  */
@@ -331,6 +336,105 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 		assertThat(out.getPayload().get(0)).isSameAs(files[0]);
 		assertThat(out.getPayload().get(1)).isSameAs(files[1]);
 		assertThat(out.getHeaders().get(FileHeaders.REMOTE_DIRECTORY)).isEqualTo("testremote/x/");
+	}
+
+	@Test
+	void lsRecursiveFailsBeyondDefaultMaxDepth() throws IOException {
+		TestRemoteFileOutboundGateway gw =
+				recursiveGateway("ls", 2 * AbstractRemoteFileOutboundGateway.DEFAULT_MAX_RECURSION_DEPTH);
+
+		assertThatException()
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("testremote/x")))
+				.extracting(NestedExceptionUtils::getMostSpecificCause,
+						InstanceOfAssertFactories.throwable(IllegalStateException.class))
+				.hasMessage("Maximum recursion depth of 100 exceeded at 'testremote/x/" + "d/".repeat(101) + "'");
+	}
+
+	@Test
+	void lsRecursiveFailsBeyondConfiguredMaxDepth() throws IOException {
+		TestRemoteFileOutboundGateway gw = recursiveGateway("ls", 200, gateway -> gateway.setMaxRecursionDepth(2));
+
+		assertThatException()
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("testremote/x")))
+				.extracting(NestedExceptionUtils::getMostSpecificCause,
+						InstanceOfAssertFactories.throwable(IllegalStateException.class))
+				.hasMessage("Maximum recursion depth of 2 exceeded at 'testremote/x/d/d/d/'");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void lsRecursiveListsTreeExactlyAtMaxDepth() throws IOException {
+		TestRemoteFileOutboundGateway gw = recursiveGateway("ls", 2, gateway -> gateway.setMaxRecursionDepth(2));
+
+		MessageBuilder<List<TestLsEntry>> out =
+				(MessageBuilder<List<TestLsEntry>>) gw.handleRequestMessage(new GenericMessage<>("testremote/x"));
+
+		assertThat(out).isNotNull();
+		assertThat(out.getPayload())
+				.extracting(TestLsEntry::getFilename)
+				.containsExactly("d/d/f", "d/f", "f");
+	}
+
+	@Test
+	void mgetRecursiveFailsBeyondConfiguredMaxDepth() throws IOException {
+		TestRemoteFileOutboundGateway gw = recursiveGateway("mget", 200, gateway -> {
+			gateway.setLocalDirectory(tempFolder);
+			gateway.setMaxRecursionDepth(2);
+		});
+
+		assertThatException()
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("testremote/x/*")))
+				.extracting(NestedExceptionUtils::getMostSpecificCause,
+						InstanceOfAssertFactories.throwable(IllegalStateException.class))
+				.hasMessageContaining("Maximum recursion depth of 2 exceeded");
+	}
+
+	@Test
+	void maxRecursionDepthMustBePositive() {
+		SessionFactory<TestLsEntry> sessionFactory = mock();
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "ls", "payload");
+
+		assertThatIllegalArgumentException().isThrownBy(() -> gw.setMaxRecursionDepth(0));
+	}
+
+	private static TestRemoteFileOutboundGateway recursiveGateway(String command, int serverStopDepth)
+			throws IOException {
+
+		return recursiveGateway(command, serverStopDepth, gateway -> { });
+	}
+
+	/**
+	 * Create a gateway with the {@code -R} option against {@link #endlessDirectoryServer(int)}.
+	 * The {@code configurer} applies additional settings before {@code afterPropertiesSet()}.
+	 */
+	private static TestRemoteFileOutboundGateway recursiveGateway(String command, int serverStopDepth,
+			Consumer<TestRemoteFileOutboundGateway> configurer) throws IOException {
+
+		TestRemoteFileOutboundGateway gateway =
+				new TestRemoteFileOutboundGateway(endlessDirectoryServer(serverStopDepth), command, "payload");
+		gateway.setOptions("-R");
+		configurer.accept(gateway);
+		gateway.afterPropertiesSet();
+		return gateway;
+	}
+
+	/**
+	 * Simulate a remote server which reports a file {@code f} on every directory level
+	 * and a subdirectory {@code d} until {@code stopDepth} is reached.
+	 */
+	private static SessionFactory<TestLsEntry> endlessDirectoryServer(int stopDepth) throws IOException {
+		Session<TestLsEntry> session = mock();
+		when(session.list(anyString())).thenAnswer(invocation -> {
+			String path = invocation.getArgument(0);
+			int depth = (path.length() - path.replace("d/", "").length()) / 2;
+			TestLsEntry file = new TestLsEntry("f", 1, false, false, 1, "-rw-r--r--");
+			return depth < stopDepth
+					? new TestLsEntry[] {file, new TestLsEntry("d", 0, true, false, 1, "drw-r--r--")}
+					: new TestLsEntry[] {file};
+		});
+		SessionFactory<TestLsEntry> sessionFactory = mock();
+		when(sessionFactory.getSession()).thenReturn(session);
+		return sessionFactory;
 	}
 
 	public TestLsEntry[] level1List() {
