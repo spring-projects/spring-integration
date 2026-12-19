@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link IntegrationUtils} tests.
  *
  * @author Beehtrix
+ * @since 7.2
  */
 class IntegrationUtilsTests {
 
