@@ -31,6 +31,7 @@ import static org.mockito.Mockito.mock;
  * @author Gary Russell
  * @author Tom van den Berge
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 5.4
  *
@@ -42,6 +43,10 @@ public class KafkaOutboundGatewayParserTests {
 	@Autowired
 	@Qualifier("allProps.handler")
 	KafkaProducerMessageHandler<?, ?> messageHandler;
+
+	@Autowired
+	@Qualifier("defaultGateway.handler")
+	KafkaProducerMessageHandler<?, ?> defaultGatewayHandler;
 
 	@Autowired
 	private ApplicationContext context;
@@ -75,6 +80,14 @@ public class KafkaOutboundGatewayParserTests {
 				.isSameAs(this.context.getBean("successes"));
 		assertThat(TestUtils.<Object>getPropertyValue(this.messageHandler, "headerMapper"))
 				.isSameAs(this.context.getBean("customHeaderMapper"));
+		assertThat(TestUtils.<Object>getPropertyValue(this.messageHandler, "outputChannel"))
+				.isSameAs(this.context.getBean("replies"));
+		assertThat(TestUtils.<Boolean>getPropertyValue(this.messageHandler, "requiresReply")).isFalse();
+	}
+
+	@Test
+	void requiresReplyByDefault() {
+		assertThat(TestUtils.<Boolean>getPropertyValue(this.defaultGatewayHandler, "requiresReply")).isTrue();
 	}
 
 	@Component
