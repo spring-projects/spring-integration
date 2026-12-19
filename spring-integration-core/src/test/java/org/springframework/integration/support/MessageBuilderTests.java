@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessagingException;
+import org.springframework.messaging.support.ErrorMessage;
 import org.springframework.messaging.support.GenericMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * @author Gary Russell
  * @author Artem Bilan
+ * @author WooSeung Kim
  * @since 4.3.10
  */
 public class MessageBuilderTests {
@@ -55,6 +58,22 @@ public class MessageBuilderTests {
 		assertThat(piiMessage.toString())
 				.doesNotContain("some_password")
 				.contains("******");
+	}
+
+	@Test
+	void errorMessageKeepsOriginalMessageWhenHeaderChanges() {
+		Message<String> originalMessage = new GenericMessage<>("order");
+		MessagingException failure = new MessagingException(new GenericMessage<>("transformed order"));
+		ErrorMessage errorMessage = new ErrorMessage(failure, originalMessage);
+
+		Message<Throwable> rebuilt = MessageBuilder.fromMessage(errorMessage)
+				.setHeader("route", "priority")
+				.build();
+
+		assertThat(rebuilt).isInstanceOf(ErrorMessage.class);
+		assertThat(rebuilt.getPayload()).isSameAs(failure);
+		assertThat(rebuilt.getHeaders()).containsEntry("route", "priority");
+		assertThat(((ErrorMessage) rebuilt).getOriginalMessage()).isSameAs(originalMessage);
 	}
 
 	private static class PiiMessageBuilderFactory implements MessageBuilderFactory {
