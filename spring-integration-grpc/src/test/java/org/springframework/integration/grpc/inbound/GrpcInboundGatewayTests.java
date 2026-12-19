@@ -5,14 +5,17 @@
 
 package org.springframework.integration.grpc.inbound;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import com.google.common.util.concurrent.ListenableFuture;
 import io.grpc.ManagedChannel;
@@ -46,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 /**
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author WooSeung Kim
  *
  * @since 7.1
  */
@@ -143,6 +147,76 @@ class GrpcInboundGatewayTests {
 	}
 
 	@Test
+	void bidiStreamingRepliesAfterHalfClose() throws InterruptedException {
+		List<HelloReply> replies = new ArrayList<>();
+		CountDownLatch replyLatch = new CountDownLatch(1);
+
+		StreamObserver<HelloRequest> requestStreamObserver =
+				this.testHelloWorldStub.bidiStreamHello(newReplyObserver(replies::add, replyLatch));
+
+		requestStreamObserver.onNext(newHelloRequest("Late Anna"));
+		requestStreamObserver.onNext(newHelloRequest("Late Bill"));
+		requestStreamObserver.onCompleted();
+
+		assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+
+		assertThat(replies)
+				.extracting(HelloReply::getMessage)
+				.containsExactlyInAnyOrder("Hello Late Anna", "Hello Late Bill");
+	}
+
+	@Test
+	void bidiStreamingConcurrentReplies() throws InterruptedException {
+		List<String> names = IntStream.range(0, 16).mapToObj(i -> "Async " + i).toList();
+
+		// In-process, only the first replies of a call can fail when they race, so try many calls
+		for (int i = 0; i < 50; i++) {
+			List<HelloReply> replies = new CopyOnWriteArrayList<>();
+			CountDownLatch repliesLatch = new CountDownLatch(names.size());
+			CountDownLatch completionLatch = new CountDownLatch(1);
+
+			StreamObserver<HelloRequest> requestStreamObserver =
+					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> {
+						replies.add(reply);
+						repliesLatch.countDown();
+					}, completionLatch));
+
+			for (String name : names) {
+				requestStreamObserver.onNext(newHelloRequest(name));
+			}
+
+			assertThat(repliesLatch.await(10, TimeUnit.SECONDS)).isTrue();
+			requestStreamObserver.onCompleted();
+			assertThat(completionLatch.await(10, TimeUnit.SECONDS)).isTrue();
+
+			assertThat(replies)
+					.extracting(HelloReply::getMessage)
+					.containsExactlyInAnyOrderElementsOf(names.stream().map("Hello "::concat).toList());
+		}
+	}
+
+	@Test
+	void bidiStreamingErrorAfterHalfClose() throws InterruptedException {
+		AtomicReference<Throwable> error = new AtomicReference<>();
+		CountDownLatch errorLatch = new CountDownLatch(1);
+
+		StreamObserver<HelloRequest> requestStreamObserver =
+				this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> { },
+						t -> {
+							error.set(t);
+							errorLatch.countDown();
+						}, errorLatch));
+
+		requestStreamObserver.onNext(newHelloRequest("Late Error"));
+		requestStreamObserver.onCompleted();
+
+		assertThat(errorLatch.await(10, TimeUnit.SECONDS)).isTrue();
+
+		assertThat(error.get()).isInstanceOf(StatusRuntimeException.class);
+		assertThat(Status.fromThrowable(error.get()).getCode()).isEqualTo(Status.Code.UNAVAILABLE);
+	}
+
+	@Test
 	void errorFromServer() {
 		assertThatExceptionOfType(StatusRuntimeException.class)
 				.isThrownBy(() -> this.testHelloWorldBlockingStub.errorOnHello(newHelloRequest("Error")))
@@ -172,6 +246,12 @@ class GrpcInboundGatewayTests {
 	private static <R> StreamObserver<R> newReplyObserver(Consumer<R> replyConsumer,
 			CountDownLatch completionLatch) {
 
+		return newReplyObserver(replyConsumer, t -> { }, completionLatch);
+	}
+
+	private static <R> StreamObserver<R> newReplyObserver(Consumer<R> replyConsumer,
+			Consumer<Throwable> errorConsumer, CountDownLatch completionLatch) {
+
 		return new StreamObserver<>() {
 
 			@Override
@@ -181,7 +261,7 @@ class GrpcInboundGatewayTests {
 
 			@Override
 			public void onError(Throwable t) {
-
+				errorConsumer.accept(t);
 			}
 
 			@Override
@@ -236,7 +316,9 @@ class GrpcInboundGatewayTests {
 													.async(true)))
 
 									.subFlowMapping("BidiStreamHello", flow -> flow
-											.transform(this::requestReply))
+											.transformWith(transformSpec -> transformSpec
+													.transformer(this::bidiReply)
+													.async(true)))
 
 									.subFlowMapping("ErrorOnHello", flow -> flow
 											.transform(this::errorReply))
@@ -246,6 +328,21 @@ class GrpcInboundGatewayTests {
 
 		private HelloReply requestReply(HelloRequest helloRequest) {
 			return newHelloReply("Hello " + helloRequest.getName());
+		}
+
+		private Object bidiReply(HelloRequest helloRequest) {
+			HelloReply reply = requestReply(helloRequest);
+			if (helloRequest.getName().equals("Late Error")) {
+				return Mono.delay(Duration.ofMillis(100))
+						.then(Mono.error(Status.UNAVAILABLE.withDescription("late").asRuntimeException()));
+			}
+			if (helloRequest.getName().startsWith("Late ")) {
+				return Mono.just(reply).delayElement(Duration.ofMillis(100));
+			}
+			if (helloRequest.getName().startsWith("Async ")) {
+				return Mono.just(reply).delayElement(Duration.ofMillis(10));
+			}
+			return reply;
 		}
 
 		private HelloReply errorReply(HelloRequest helloRequest) {
