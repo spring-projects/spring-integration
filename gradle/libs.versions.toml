@@ -68,7 +68,7 @@ servletApiVersion = "6.1.0"
 smackVersion = "4.4.8"
 testcontainersVersion = "2.0.5"
 tomcatVersion = "11.0.30"
-xmlUnitVersion = "2.14.0"
+xmlUnitVersion = "2.14.1"
 xstreamVersion = "1.4.21"
 ztZipVersion = "1.18.3"
 
