@@ -18,10 +18,15 @@ import java.util.stream.IntStream;
 
 import com.google.common.util.concurrent.ListenableFuture;
 import io.grpc.ManagedChannel;
+import io.grpc.Metadata;
+import io.grpc.ServerCall;
+import io.grpc.ServerMethodDefinition;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -31,6 +36,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.integration.config.EnableIntegration;
+import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.dsl.IntegrationFlow;
 import org.springframework.integration.grpc.GrpcHeaders;
 import org.springframework.integration.grpc.TestInProcessConfiguration;
@@ -44,6 +50,10 @@ import org.springframework.util.StringUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * @author Artem Bilan
@@ -64,6 +74,9 @@ class GrpcInboundGatewayTests {
 
 	@Autowired
 	TestHelloWorldGrpc.TestHelloWorldStub testHelloWorldStub;
+
+	@Autowired
+	GrpcInboundGateway helloWorldService;
 
 	@Autowired ApplicationContext applicationContext;
 
@@ -143,6 +156,151 @@ class GrpcInboundGatewayTests {
 		assertThat(replies)
 				.extracting(HelloReply::getMessage)
 				.containsAll(Arrays.stream(names).map("Hello "::concat).toList());
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {-1, Long.MAX_VALUE})
+	void bidiStreamingRepliesAfterHalfClose(long replyTimeout) throws InterruptedException {
+		List<HelloReply> replies = new ArrayList<>();
+		CountDownLatch replyLatch = new CountDownLatch(1);
+
+		this.helloWorldService.setReplyTimeout(replyTimeout);
+		try {
+			StreamObserver<HelloRequest> requestStreamObserver =
+					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(replies::add, replyLatch));
+
+			requestStreamObserver.onNext(newHelloRequest("Late Anna"));
+			requestStreamObserver.onNext(newHelloRequest("Late Bill"));
+			requestStreamObserver.onCompleted();
+
+			assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+		}
+		finally {
+			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
+		}
+
+		assertThat(replies)
+				.extracting(HelloReply::getMessage)
+				.containsExactlyInAnyOrder("Hello Late Anna", "Hello Late Bill");
+	}
+
+	@Test
+	void bidiStreamingErrorAfterHalfClose() throws InterruptedException {
+		AtomicReference<Throwable> error = new AtomicReference<>();
+		CountDownLatch errorLatch = new CountDownLatch(1);
+
+		StreamObserver<HelloRequest> requestStreamObserver =
+				this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> { },
+						t -> {
+							error.set(t);
+							errorLatch.countDown();
+						}, errorLatch));
+
+		requestStreamObserver.onNext(newHelloRequest("Late Error"));
+		requestStreamObserver.onCompleted();
+
+		assertThat(errorLatch.await(10, TimeUnit.SECONDS)).isTrue();
+
+		assertThat(error.get()).isInstanceOf(StatusRuntimeException.class);
+		assertThat(Status.fromThrowable(error.get()).getCode()).isEqualTo(Status.Code.UNAVAILABLE);
+	}
+
+	@Test
+	void bidiStreamingCompletesAfterReplyTimeoutForDiscardedRequest() throws InterruptedException {
+		List<HelloReply> replies = new ArrayList<>();
+		AtomicReference<Throwable> error = new AtomicReference<>();
+		CountDownLatch replyLatch = new CountDownLatch(1);
+
+		this.helloWorldService.setReplyTimeout(500);
+		try {
+			StreamObserver<HelloRequest> requestStreamObserver =
+					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(replies::add, error::set, replyLatch));
+
+			requestStreamObserver.onNext(newHelloRequest("Discarded"));
+			requestStreamObserver.onNext(newHelloRequest("Late Anna"));
+			requestStreamObserver.onCompleted();
+
+			assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+		}
+		finally {
+			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
+		}
+
+		assertThat(error.get()).isNull();
+		assertThat(replies).extracting(HelloReply::getMessage).containsExactly("Hello Late Anna");
+	}
+
+	@Test
+	void bidiStreamingReplyTimeoutDoesNotApplyBeforeHalfClose() throws InterruptedException {
+		List<HelloReply> replies = new ArrayList<>();
+		CountDownLatch replyLatch = new CountDownLatch(1);
+		CountDownLatch completionLatch = new CountDownLatch(1);
+
+		this.helloWorldService.setReplyTimeout(10);
+		try {
+			StreamObserver<HelloRequest> requestStreamObserver =
+					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> {
+						replies.add(reply);
+						replyLatch.countDown();
+					}, completionLatch));
+
+			requestStreamObserver.onNext(newHelloRequest("Late Anna"));
+			assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+			requestStreamObserver.onCompleted();
+
+			assertThat(completionLatch.await(10, TimeUnit.SECONDS)).isTrue();
+		}
+		finally {
+			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
+		}
+
+		assertThat(replies).extracting(HelloReply::getMessage).containsExactly("Hello Late Anna");
+	}
+
+	@Test
+	void bidiStreamingDoesNotWaitWithZeroReplyTimeout() throws InterruptedException {
+		AtomicReference<Throwable> error = new AtomicReference<>();
+		CountDownLatch completionLatch = new CountDownLatch(1);
+
+		this.helloWorldService.setReplyTimeout(0);
+		try {
+			StreamObserver<HelloRequest> requestStreamObserver =
+					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> { }, error::set, completionLatch));
+
+			requestStreamObserver.onNext(newHelloRequest("Discarded"));
+			requestStreamObserver.onCompleted();
+
+			assertThat(completionLatch.await(10, TimeUnit.SECONDS)).isTrue();
+		}
+		finally {
+			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
+		}
+
+		assertThat(error.get()).isNull();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void bidiStreamingCancelStopsWaitForReplies() {
+		ServerCall<HelloRequest, HelloReply> serverCall = mock();
+		ServerMethodDefinition<HelloRequest, HelloReply> bidiMethod =
+				(ServerMethodDefinition<HelloRequest, HelloReply>) this.helloWorldService.bindService()
+						.getMethod(TestHelloWorldGrpc.getBidiStreamHelloMethod().getFullMethodName());
+
+		this.helloWorldService.setReplyTimeout(200);
+		try {
+			ServerCall.Listener<HelloRequest> listener =
+					bidiMethod.getServerCallHandler().startCall(serverCall, new Metadata());
+
+			listener.onMessage(newHelloRequest("Discarded"));
+			listener.onHalfClose();
+			listener.onCancel();
+
+			verify(serverCall, after(400).never()).close(any(), any());
+		}
+		finally {
+			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
+		}
 	}
 
 	@Test
@@ -295,6 +453,7 @@ class GrpcInboundGatewayTests {
 													.async(true)))
 
 									.subFlowMapping("BidiStreamHello", flow -> flow
+											.<HelloRequest>filter(request -> !request.getName().equals("Discarded"))
 											.transformWith(transformSpec -> transformSpec
 													.transformer(this::bidiReply)
 													.async(true)))
@@ -314,6 +473,13 @@ class GrpcInboundGatewayTests {
 				throw Status.UNAVAILABLE.withDescription("intentional").asRuntimeException();
 			}
 			HelloReply reply = requestReply(helloRequest);
+			if (helloRequest.getName().equals("Late Error")) {
+				return Mono.delay(Duration.ofMillis(100))
+						.then(Mono.error(Status.UNAVAILABLE.withDescription("late").asRuntimeException()));
+			}
+			if (helloRequest.getName().startsWith("Late ")) {
+				return Mono.just(reply).delayElement(Duration.ofMillis(100));
+			}
 			if (helloRequest.getName().startsWith("Async ")) {
 				return Mono.just(reply).delayElement(Duration.ofMillis(10));
 			}

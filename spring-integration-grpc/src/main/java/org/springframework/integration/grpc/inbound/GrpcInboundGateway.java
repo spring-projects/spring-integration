@@ -7,6 +7,8 @@ package org.springframework.integration.grpc.inbound;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.grpc.BindableService;
@@ -14,14 +16,17 @@ import io.grpc.MethodDescriptor;
 import io.grpc.ServerServiceDefinition;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
 
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.log.LogMessage;
@@ -196,7 +201,7 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 
 		AtomicReference<FluxSink<Object>> replySink = new AtomicReference<>();
 		AtomicReference<@Nullable StatusRuntimeException> failure = new AtomicReference<>();
-		Flux.create(replySink::set)
+		Disposable responses = Flux.create(replySink::set)
 				.subscribe(responseObserver::onNext,
 						t -> responseObserver.onError(toGrpcStatusException(t)),
 						() -> {
@@ -209,17 +214,28 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 							}
 						});
 		FluxSink<Object> replies = replySink.get();
+		// One for the request stream, plus one for each request whose reply has not completed
+		AtomicInteger pending = new AtomicInteger(1);
+		if (responseObserver instanceof ServerCallStreamObserver<?> serverCallStreamObserver) {
+			serverCallStreamObserver.setOnCancelHandler(responses::dispose);
+		}
 
 		return new StreamObserver<>() {
 
 			@Override
 			public void onNext(Object value) {
+				pending.incrementAndGet();
 				sendRequestAndProduceReply(methodDescriptor, value)
 						.subscribe(replies::next,
 								t -> {
 									failure.compareAndSet(null, toGrpcStatusException(t));
 									// Not 'replies.error()': an error racing with a reply can end as a normal completion
 									replies.complete();
+								},
+								() -> {
+									if (pending.decrementAndGet() == 0) {
+										replies.complete();
+									}
 								});
 			}
 
@@ -230,7 +246,21 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 
 			@Override
 			public void onCompleted() {
-				replies.complete();
+				long replyTimeout = GrpcInboundGateway.this.messagingTemplate.getReceiveTimeout();
+				if (pending.decrementAndGet() == 0 || replyTimeout == 0) {
+					replies.complete();
+				}
+				else if (replyTimeout > 0) {
+					replies.onDispose(
+							Schedulers.parallel()
+									.schedule(() -> {
+										// A reply still pending after the reply timeout counts as no reply
+										logger.debug(LogMessage.format(
+												"No reply for some requests of [%s] in %d ms after half-close",
+												methodDescriptor.getFullMethodName(), replyTimeout));
+										replies.complete();
+									}, replyTimeout, TimeUnit.MILLISECONDS));
+				}
 			}
 
 		};
