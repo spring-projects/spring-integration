@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
+import com.hivemq.client.mqtt.exceptions.MqttSessionExpiredException;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3Client;
 import com.hivemq.client.mqtt.mqtt3.lifecycle.Mqtt3ClientConnectedContext;
@@ -42,6 +43,7 @@ import org.springframework.util.Assert;
  * @author WooSeung Kim
  * @author Akshit Khandelwal
  * @author Artem Bilan
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -213,6 +215,15 @@ public class Mqtt3MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 						if (isActive() && this.isSubscribing.compareAndSet(false, true)) {
 							subscribe();
 						}
+					}
+					else if (throwable instanceof MqttSessionExpiredException) {
+						// The session has ended before the unsubscription was acknowledged,
+						// e.g. the client manager disconnected right after this adapter was stopped:
+						// the subscriptions ended with the session.
+						this.isSubscribed.set(false);
+						this.isUnsubscribing.set(false);
+						logger.debug(throwable,
+								() -> "The session ended before unsubscribing from " + this.subscriptions);
 					}
 					else {
 						this.isSubscribed.set(true);
