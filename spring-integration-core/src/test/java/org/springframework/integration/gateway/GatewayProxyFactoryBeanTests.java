@@ -10,6 +10,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Random;
@@ -18,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -45,8 +47,10 @@ import org.springframework.integration.test.support.TestApplicationContextAware;
 import org.springframework.integration.test.util.TestUtils;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.PollableChannel;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.support.GenericMessage;
@@ -68,6 +72,7 @@ import static org.mockito.Mockito.spy;
  * @author Gary Russell
  * @author Artem Bilan
  * @author JingPeng Xie
+ * @author Yingzi Zhang
  */
 public class GatewayProxyFactoryBeanTests implements TestApplicationContextAware {
 
@@ -376,6 +381,29 @@ public class GatewayProxyFactoryBeanTests implements TestApplicationContextAware
 		TestExceptionThrowingInterface proxy = proxyFactory.getObject();
 		assertThatExceptionOfType(TestException.class)
 				.isThrownBy(() -> proxy.throwCheckedException("test"));
+	}
+
+	@Test
+	void circularCauseChainWithNoMatchRethrowsOriginalException() {
+		MessagingException outer = new MessagingException("outer");
+		MessagingException inner = new MessagingException("inner", outer);
+		outer.initCause(inner);
+		DirectChannel channel = new DirectChannel();
+		EventDrivenConsumer consumer = new EventDrivenConsumer(channel, message -> {
+			throw outer;
+		});
+		consumer.start();
+		GatewayProxyFactoryBean<TestExceptionThrowingInterface> proxyFactory =
+				new GatewayProxyFactoryBean<>(TestExceptionThrowingInterface.class);
+		proxyFactory.setDefaultRequestChannel(channel);
+		proxyFactory.setBeanName("testGateway");
+		proxyFactory.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		proxyFactory.afterPropertiesSet();
+		TestExceptionThrowingInterface proxy = proxyFactory.getObject();
+		assertThatExceptionOfType(MessageDeliveryException.class)
+				.isThrownBy(() -> Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+						() -> proxy.throwCheckedException("test")))
+				.withCause(outer);
 	}
 
 	private static void startResponder(final PollableChannel requestChannel) {
