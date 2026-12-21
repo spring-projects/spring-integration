@@ -7,6 +7,7 @@ package org.springframework.integration.grpc.inbound;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.grpc.BindableService;
 import io.grpc.MethodDescriptor;
@@ -18,6 +19,7 @@ import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.FluxSink;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
@@ -54,6 +56,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author WooSeung Kim
  *
  * @since 7.1
  */
@@ -191,13 +194,33 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 	private StreamObserver<?> bidiStreaming(MethodDescriptor<?, ?> methodDescriptor,
 			StreamObserver<Object> responseObserver) {
 
+		AtomicReference<FluxSink<Object>> replySink = new AtomicReference<>();
+		AtomicReference<@Nullable StatusRuntimeException> failure = new AtomicReference<>();
+		Flux.create(replySink::set)
+				.subscribe(responseObserver::onNext,
+						t -> responseObserver.onError(toGrpcStatusException(t)),
+						() -> {
+							StatusRuntimeException error = failure.get();
+							if (error != null) {
+								responseObserver.onError(error);
+							}
+							else {
+								responseObserver.onCompleted();
+							}
+						});
+		FluxSink<Object> replies = replySink.get();
+
 		return new StreamObserver<>() {
 
 			@Override
 			public void onNext(Object value) {
 				sendRequestAndProduceReply(methodDescriptor, value)
-						.subscribe(responseObserver::onNext,
-								t -> responseObserver.onError(toGrpcStatusException(t)));
+						.subscribe(replies::next,
+								t -> {
+									failure.compareAndSet(null, toGrpcStatusException(t));
+									// Not 'replies.error()': an error racing with a reply can end as a normal completion
+									replies.complete();
+								});
 			}
 
 			@Override
@@ -207,7 +230,7 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 
 			@Override
 			public void onCompleted() {
-				responseObserver.onCompleted();
+				replies.complete();
 			}
 
 		};
