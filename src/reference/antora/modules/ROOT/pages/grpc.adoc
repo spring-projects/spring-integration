@@ -91,10 +91,7 @@ As mentioned before, the request message payload is exactly a gRPC request messa
 The downstream logic can be type-safe and deal with gRPC messages in a similar way as if `*ImplBase` would be implemented manually.
 
 The `MethodDescriptor.MethodType.UNARY` and `MethodDescriptor.MethodType.BIDI_STREAMING` are the same from the downstream handling logic perspective.
-In other words, the `BIDI_STREAMING` is handled as a loop on request items and the gateway writes each reply to the response `StreamObserver` as it arrives.
-When the client finishes sending requests, the gateway completes the response after every pending reply has been sent, unless an error fails the call first.
-A request the flow never answers (for example, a filter discards it or an aggregator combines several requests into one reply) can keep the call open until the call fails, the client cancels it or its deadline expires.
-The `replyTimeout` of the gateway does not apply to such a request.
+In other words, the `BIDI_STREAMING` is handled as a loop on request items and the gateway produces a response item immediately into the response `StreamObserver`.
 For different `BIDI_STREAMING` logic, the regular gRPC service implementation is recommended.
 
 The `MethodDescriptor.MethodType.CLIENT_STREAMING` mode produces a message with a `Flux` as a payload of gRPC request items.

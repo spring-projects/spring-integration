@@ -7,7 +7,6 @@ package org.springframework.integration.grpc.inbound;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.grpc.BindableService;
@@ -210,27 +209,18 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 							}
 						});
 		FluxSink<Object> replies = replySink.get();
-		// One for the request stream, plus one for each request whose reply has not completed
-		AtomicInteger pending = new AtomicInteger(1);
-		Runnable completeIfNothingPending = () -> {
-			if (pending.decrementAndGet() == 0) {
-				replies.complete();
-			}
-		};
 
 		return new StreamObserver<>() {
 
 			@Override
 			public void onNext(Object value) {
-				pending.incrementAndGet();
 				sendRequestAndProduceReply(methodDescriptor, value)
 						.subscribe(replies::next,
 								t -> {
 									failure.compareAndSet(null, toGrpcStatusException(t));
-									// Not 'replies.error()': the sink can lose an error which races with a reply
+									// Not 'replies.error()': an error racing with a reply can end as a normal completion
 									replies.complete();
-								},
-								completeIfNothingPending);
+								});
 			}
 
 			@Override
@@ -240,7 +230,7 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 
 			@Override
 			public void onCompleted() {
-				completeIfNothingPending.run();
+				replies.complete();
 			}
 
 		};

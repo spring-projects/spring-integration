@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -147,31 +146,12 @@ class GrpcInboundGatewayTests {
 	}
 
 	@Test
-	void bidiStreamingRepliesAfterHalfClose() throws InterruptedException {
-		List<HelloReply> replies = new ArrayList<>();
-		CountDownLatch replyLatch = new CountDownLatch(1);
-
-		StreamObserver<HelloRequest> requestStreamObserver =
-				this.testHelloWorldStub.bidiStreamHello(newReplyObserver(replies::add, replyLatch));
-
-		requestStreamObserver.onNext(newHelloRequest("Late Anna"));
-		requestStreamObserver.onNext(newHelloRequest("Late Bill"));
-		requestStreamObserver.onCompleted();
-
-		assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
-
-		assertThat(replies)
-				.extracting(HelloReply::getMessage)
-				.containsExactlyInAnyOrder("Hello Late Anna", "Hello Late Bill");
-	}
-
-	@Test
 	void bidiStreamingConcurrentReplies() throws InterruptedException {
 		List<String> names = IntStream.range(0, 16).mapToObj(i -> "Async " + i).toList();
 
-		// In-process, only the first replies of a call can fail when they race, so try many calls
+		// The race shows up when the first replies send the response headers, so repeat the call
 		for (int i = 0; i < 50; i++) {
-			List<HelloReply> replies = new CopyOnWriteArrayList<>();
+			List<HelloReply> replies = new ArrayList<>();
 			CountDownLatch repliesLatch = new CountDownLatch(names.size());
 			CountDownLatch completionLatch = new CountDownLatch(1);
 
@@ -196,7 +176,7 @@ class GrpcInboundGatewayTests {
 	}
 
 	@Test
-	void bidiStreamingErrorAfterHalfClose() throws InterruptedException {
+	void bidiStreamingReplyError() throws InterruptedException {
 		AtomicReference<Throwable> error = new AtomicReference<>();
 		CountDownLatch errorLatch = new CountDownLatch(1);
 
@@ -207,8 +187,7 @@ class GrpcInboundGatewayTests {
 							errorLatch.countDown();
 						}, errorLatch));
 
-		requestStreamObserver.onNext(newHelloRequest("Late Error"));
-		requestStreamObserver.onCompleted();
+		requestStreamObserver.onNext(newHelloRequest("Error"));
 
 		assertThat(errorLatch.await(10, TimeUnit.SECONDS)).isTrue();
 
@@ -331,14 +310,10 @@ class GrpcInboundGatewayTests {
 		}
 
 		private Object bidiReply(HelloRequest helloRequest) {
+			if (helloRequest.getName().equals("Error")) {
+				throw Status.UNAVAILABLE.withDescription("intentional").asRuntimeException();
+			}
 			HelloReply reply = requestReply(helloRequest);
-			if (helloRequest.getName().equals("Late Error")) {
-				return Mono.delay(Duration.ofMillis(100))
-						.then(Mono.error(Status.UNAVAILABLE.withDescription("late").asRuntimeException()));
-			}
-			if (helloRequest.getName().startsWith("Late ")) {
-				return Mono.just(reply).delayElement(Duration.ofMillis(100));
-			}
 			if (helloRequest.getName().startsWith("Async ")) {
 				return Mono.just(reply).delayElement(Duration.ofMillis(10));
 			}
