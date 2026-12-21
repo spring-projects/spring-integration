@@ -272,6 +272,12 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 						this.isUnsubscribing.set(false);
 						logger.debug(throwable,
 								() -> "The session ended before unsubscribing from " + this.subscriptions);
+						// With a session that survives the disconnect, this fails only when the client has connected
+						// again, concurrently with onClientConnected(): the adapter may have been started again.
+						// While the client is disconnected, onClientConnected() subscribes on the next connect.
+						if (isActive() && isConnected() && this.isSubscribing.compareAndSet(false, true)) {
+							subscribe();
+						}
 					}
 					else {
 						this.isSubscribed.set(true);

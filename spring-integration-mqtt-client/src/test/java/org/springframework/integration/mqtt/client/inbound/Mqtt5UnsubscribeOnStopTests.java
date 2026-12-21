@@ -6,13 +6,21 @@
 package org.springframework.integration.mqtt.client.inbound;
 
 import java.io.IOException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.hivemq.client.mqtt.datatypes.MqttQos;
+import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5BlockingClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
+import com.hivemq.client.mqtt.mqtt5.message.connect.Mqtt5Connect;
 import eu.rekawek.toxiproxy.Proxy;
 import eu.rekawek.toxiproxy.ToxiproxyClient;
 import eu.rekawek.toxiproxy.model.ToxicDirection;
+import io.reactivex.schedulers.Schedulers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -111,6 +119,83 @@ class Mqtt5UnsubscribeOnStopTests implements MqttContainerTest, ToxiproxyContain
 		assertThat(outputChannel.receive(10000))
 				.extracting(Message::getPayload)
 				.isEqualTo("published-after-restart");
+	}
+
+	@Test
+	void restartWhileUnsubscribeIsPendingAcrossReconnectSubscribesAgain() throws Exception {
+		// The callbacks of the client futures run on the application scheduler, the connected listeners do not:
+		// holding the scheduler makes the failed unsubscription complete after onClientConnected() has returned.
+		var holdCallbacks = new AtomicBoolean();
+		var clientConnectedHandled = new CountDownLatch(1);
+		ExecutorService callbackExecutor = Executors.newSingleThreadExecutor();
+		try {
+			var clientManager = new Mqtt5ClientManager(Mqtt5Client.builder()
+					.serverHost(PROXY_CONTAINER.getHost())
+					.serverPort(PROXY_CONTAINER.getMappedPort(PROXY_PORT))
+					.executorConfig()
+					.applicationScheduler(Schedulers.from(task -> callbackExecutor.execute(() -> {
+						if (holdCallbacks.get()) {
+							awaitQuietly(clientConnectedHandled);
+						}
+						task.run();
+					})))
+					.applyExecutorConfig()
+					.build()
+					.getConfig());
+			// The session survives the disconnect, so the pending unsubscription fails only on the next CONNACK.
+			clientManager.setMqttConnect(Mqtt5Connect.builder().cleanStart(true).sessionExpiryInterval(60).build());
+			var adapter = new Mqtt5MessageDrivenChannelAdapter(clientManager, TOPIC) {
+
+				@Override
+				public void onClientConnected(MqttClientConnectedContext context) {
+					super.onClientConnected(context);
+					if (holdCallbacks.get()) {
+						clientConnectedHandled.countDown();
+					}
+				}
+
+			};
+			var outputChannel = new QueueChannel();
+			adapter.setOutputChannel(outputChannel);
+			adapter.setPayloadType(String.class);
+			startContext(clientManager, adapter);
+			await().untilTrue(adapter.isSubscribed);
+			this.toxiproxy.toxics().timeout("no-unsuback", ToxicDirection.DOWNSTREAM, 0);
+
+			adapter.stop();
+			adapter.start();
+			// The unsubscription is still pending, so the restarted adapter does not subscribe.
+			assertThat(adapter.isUnsubscribing).isTrue();
+			clientManager.stop();
+			this.toxiproxy.toxics().get("no-unsuback").remove();
+			holdCallbacks.set(true);
+			clientManager.start();
+
+			await().untilFalse(adapter.isUnsubscribing);
+			await().untilTrue(adapter.isSubscribed);
+			this.mqtt5TestClient.publishWith()
+					.topic(TOPIC)
+					.payload("published-after-reconnect".getBytes())
+					.qos(MqttQos.AT_LEAST_ONCE)
+					.send();
+
+			assertThat(outputChannel.receive(10000))
+					.extracting(Message::getPayload)
+					.isEqualTo("published-after-reconnect");
+		}
+		finally {
+			clientConnectedHandled.countDown();
+			callbackExecutor.shutdownNow();
+		}
+	}
+
+	private static void awaitQuietly(CountDownLatch latch) {
+		try {
+			latch.await(10, TimeUnit.SECONDS);
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	private void startContext(Mqtt5ClientManager clientManager, Mqtt5MessageDrivenChannelAdapter adapter) {
