@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -93,6 +94,7 @@ import org.springframework.util.StringUtils;
  * @author JingPeng Xie
  * @author Christian Tzolov
  * @author WooSeung Kim
+ * @author Yingzi Zhang
  */
 public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 		implements TrackableComponent, FactoryBean<T>, MethodInterceptor, BeanClassLoaderAware,
@@ -646,7 +648,8 @@ public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 	private void rethrowExceptionCauseIfPossible(Throwable originalException, Method method) throws Throwable {
 		Class<?>[] exceptionTypes = method.getExceptionTypes();
 		Throwable t = originalException;
-		while (t != null) {
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+		while (t != null && visited.add(t)) {
 			for (Class<?> exceptionType : exceptionTypes) {
 				if (exceptionType.isAssignableFrom(t.getClass())) {
 					throw t;
