@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
+import com.hivemq.client.mqtt.exceptions.MqttSessionExpiredException;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
 import com.hivemq.client.mqtt.mqtt5.lifecycle.Mqtt5ClientConnectedContext;
@@ -44,6 +45,7 @@ import org.springframework.util.Assert;
  * @author WooSeung Kim
  * @author Akshit Khandelwal
  * @author Artem Bilan
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -259,6 +261,21 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 						this.isUnsubscribing.set(false);
 						// The adapter may have been started again before the unsubscription was acknowledged.
 						if (isActive() && this.isSubscribing.compareAndSet(false, true)) {
+							subscribe();
+						}
+					}
+					else if (throwable instanceof MqttSessionExpiredException) {
+						// The session has ended before the unsubscription was acknowledged,
+						// e.g. the client manager disconnected right after this adapter was stopped:
+						// the subscriptions ended with the session.
+						this.isSubscribed.set(false);
+						this.isUnsubscribing.set(false);
+						logger.debug(throwable,
+								() -> "The session ended before unsubscribing from " + this.subscriptions);
+						// With a session that survives the disconnect, this fails only when the client has connected
+						// again, concurrently with onClientConnected(): the adapter may have been started again.
+						// While the client is disconnected, onClientConnected() subscribes on the next connect.
+						if (isActive() && isConnected() && this.isSubscribing.compareAndSet(false, true)) {
 							subscribe();
 						}
 					}
