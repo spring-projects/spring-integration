@@ -8,8 +8,11 @@ package org.springframework.integration.mqtt.client.core;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.MqttClientBuilder;
@@ -19,6 +22,7 @@ import com.hivemq.client.mqtt.lifecycle.MqttClientAutoReconnect;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedListener;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedListener;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.ApplicationEventPublisher;
@@ -40,6 +44,7 @@ import org.springframework.core.log.LogAccessor;
  *
  * @author Jiandong Ma
  * @author Byeonghun Hwang
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -67,6 +72,8 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	protected final C mqttClientConfig;
 
 	private int phase = DEFAULT_MANAGER_PHASE;
+
+	private volatile @Nullable CompletableFuture<@Nullable Void> firstAttempt;
 
 	@SuppressWarnings("NullAway.Init")
 	private T mqttClient;
@@ -130,7 +137,56 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 		}
 
 		// Added last, so it overrides any reconnect decision made by the listeners above.
-		return builder.addDisconnectedListener(this::cancelReconnectIfStopPending);
+		return builder.addDisconnectedListener(this::clientDisconnected);
+	}
+
+	private void clientDisconnected(MqttClientDisconnectedContext context) {
+		cancelReconnectIfStopPending(context);
+		CompletableFuture<@Nullable Void> attempt = this.firstAttempt;
+		// Without a reconnect, the connect operation itself fails as soon as the state of the client is final.
+		if (attempt != null && context.getReconnector().isReconnect()) {
+			attempt.completeExceptionally(context.getCause());
+		}
+	}
+
+	/**
+	 * Connect the client and wait only for the result of the first attempt.
+	 * With an automatic reconnect, the connect operation of the HiveMQ client is not completed until the client is
+	 * connected, so waiting for it would block the caller for as long as the broker is not available.
+	 * If the first attempt fails, the automatic reconnect goes on in the background.
+	 * @param connect the asynchronous connect operation of the client.
+	 * @since 7.2.2
+	 */
+	protected void connectAndAwaitFirstAttempt(Supplier<? extends CompletableFuture<?>> connect) {
+		CompletableFuture<@Nullable Void> attempt = new CompletableFuture<>();
+		this.firstAttempt = attempt;
+		try {
+			connect.get()
+					.whenComplete((connAck, ex) -> {
+						if (ex != null) {
+							attempt.completeExceptionally(ex);
+						}
+						else {
+							attempt.complete(null);
+						}
+					});
+			attempt.get();
+		}
+		catch (ExecutionException ex) {
+			if (ex.getCause() instanceof RuntimeException runtimeException) {
+				throw runtimeException;
+			}
+			throw new IllegalStateException("Could not connect the client", ex.getCause());
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			// The connect is still in progress: treat the manager as stopped, so it is cancelled or disconnected.
+			requestStop();
+			throw new IllegalStateException("Interrupted while connecting the client", ex);
+		}
+		finally {
+			this.firstAttempt = null;
+		}
 	}
 
 	/**
@@ -224,13 +280,13 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	}
 
 	/**
-	 * Return {@code true} if the client is connected or reconnecting, and {@code stop()} has not been called.
-	 * A reconnecting client is reported as running, so the application context stops it on shutdown.
+	 * Return {@code true} if the client is connected, connecting or reconnecting, and {@code stop()} has not been called.
+	 * A connecting or reconnecting client is reported as running, so the application context stops it on shutdown.
 	 * @return whether this manager is running.
 	 */
 	@Override
 	public boolean isRunning() {
-		return !this.stopPending && this.mqttClient.getState().isConnectedOrReconnect();
+		return !this.stopPending && this.mqttClient.getState() != MqttClientState.DISCONNECTED;
 	}
 
 	@Override

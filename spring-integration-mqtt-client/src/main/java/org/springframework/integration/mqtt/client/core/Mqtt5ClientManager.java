@@ -19,6 +19,7 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  * @author Jiandong Ma
  * @author Artem Bilan
  * @author Byeonghun Hwang
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -75,7 +76,7 @@ public class Mqtt5ClientManager extends AbstractMqttClientManager<Mqtt5Client, M
 		this.lock.lock();
 		try {
 			if (!getClient().getState().isConnectedOrReconnect()) {
-				getClient().toBlocking().connect(this.mqttConnect);
+				connectAndAwaitFirstAttempt(() -> getClient().toAsync().connect(this.mqttConnect));
 			}
 		}
 		catch (RuntimeException ex) {

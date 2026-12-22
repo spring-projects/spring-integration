@@ -83,6 +83,8 @@ For MQTT v3.1.1, use `Mqtt3Client.builder()`, `Mqtt3ClientManager`, and `Mqtt3Co
 
 Enable automatic reconnect on the HiveMQ client configuration to recover from connection loss.
 Without it, the application must handle reconnection itself.
+Starting with version 7.2.2, the manager waits on start only for the result of the first connection attempt.
+If it fails, an `MqttConnectionFailedEvent` is emitted and, with automatic reconnect enabled, the client keeps connecting in the background, so an unavailable broker does not block the application startup.
 The manager's default lifecycle phase is `0`.
 If customizing lifecycle phases, start the manager before the inbound adapters by giving it a lower phase.
 Stopping an inbound adapter unsubscribes its topics; stopping the manager disconnects the shared client.
