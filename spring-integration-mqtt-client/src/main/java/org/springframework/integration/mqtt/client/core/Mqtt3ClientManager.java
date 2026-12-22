@@ -58,21 +58,27 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 
 	@Override
 	public void start() {
+		cancelStopRequest();
+		this.lock.lock();
 		try {
-			clearStopRequest(() -> getClient().toBlocking().connect(this.mqttConnect));
+			if (!getClient().getState().isConnectedOrReconnect()) {
+				getClient().toBlocking().connect(this.mqttConnect);
+			}
 		}
 		catch (RuntimeException ex) {
 			getApplicationEventPublisher().publishEvent(new MqttConnectionFailedEvent(this, ex));
 			logger.error(ex, "Could not start client manager");
 		}
+		finally {
+			this.lock.unlock();
+		}
 	}
 
 	@Override
 	public void stop() {
+		requestStop();
 		this.lock.lock();
 		try {
-			requestStop();
-			// While the client is reconnecting, the reconnect is cancelled on the next disconnected event.
 			if (isConnected()) {
 				getClient().toBlocking().disconnect();
 			}
@@ -81,21 +87,20 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 			logger.error(ex, "Could not disconnect from the client");
 		}
 		finally {
+			clearStopRequestIfDisconnected();
 			this.lock.unlock();
 		}
 	}
 
 	@Override
 	public void onConnected(MqttClientConnectedContext context) {
-		if (isStopRequested()) {
-			// A reconnect scheduled before stop() has succeeded: do not keep the connection.
+		if (isStopPending()) {
+			// The client has reconnected after stop().
 			getClient().toAsync().disconnect()
-					.whenCompleteAsync((result, ex) -> {
+					.whenComplete((result, ex) -> {
 						if (ex != null) {
 							logger.warn(ex, "Could not disconnect the client reconnected after stop()");
 						}
-						// Runs on another thread, because it waits for the lock that start() holds while it connects.
-						connectIfStartedWhileDisconnecting(() -> getClient().toBlocking().connect(this.mqttConnect));
 					});
 			return;
 		}

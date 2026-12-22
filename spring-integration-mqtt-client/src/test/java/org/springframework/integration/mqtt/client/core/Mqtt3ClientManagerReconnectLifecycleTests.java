@@ -27,29 +27,12 @@ class Mqtt3ClientManagerReconnectLifecycleTests extends AbstractClientManagerRec
 	}
 
 	@Override
-	protected Mqtt3ClientManager createClientManagerWithAsyncStart(MqttClientBuilder clientBuilder,
-			boolean callClearStopRequest, Runnable beforeConnect, Runnable beforeConnectIfStartedWhileDisconnecting) {
-
+	protected Mqtt3ClientManager createClientManagerWithAsyncStart(MqttClientBuilder clientBuilder) {
 		return new Mqtt3ClientManager(clientBuilder.useMqttVersion3().build().getConfig()) {
 
 			@Override
 			public void start() {
-				Runnable connect = () -> {
-					beforeConnect.run();
-					getClient().toAsync().connect(getMqttConnect());
-				};
-				if (callClearStopRequest) {
-					clearStopRequest(connect);
-				}
-				else {
-					connect.run();
-				}
-			}
-
-			@Override
-			protected void connectIfStartedWhileDisconnecting(Runnable connect) {
-				beforeConnectIfStartedWhileDisconnecting.run();
-				super.connectIfStartedWhileDisconnecting(connect);
+				getClient().toAsync().connect(getMqttConnect());
 			}
 
 		};
