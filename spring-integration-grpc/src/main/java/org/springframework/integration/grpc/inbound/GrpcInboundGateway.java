@@ -256,8 +256,8 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 									.schedule(() -> {
 										// A reply still pending after the reply timeout counts as no reply
 										logger.debug(LogMessage.format(
-												"No reply for some requests of [%s] in %d ms after half-close",
-												methodDescriptor.getFullMethodName(), replyTimeout));
+												"No reply for %d request(s) of [%s] in %d ms after half-close",
+												pending.get(), methodDescriptor.getFullMethodName(), replyTimeout));
 										replies.complete();
 									}, replyTimeout, TimeUnit.MILLISECONDS));
 				}
