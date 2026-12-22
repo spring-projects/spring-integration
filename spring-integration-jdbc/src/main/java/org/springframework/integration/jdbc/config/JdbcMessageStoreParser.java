@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
  * @author Dave Syer
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -41,7 +42,7 @@ public class JdbcMessageStoreParser extends AbstractBeanDefinitionParser {
 				|| (!refToDataSourceSet && !refToSimpleJdbcOperationsSet)) {
 			parserContext.getReaderContext().error(
 					"Exactly one of the attributes data-source or "
-							+ "simple-jdbc-operations should be set for the JDBC message-store", source);
+							+ "jdbc-operations should be set for the JDBC message-store", source);
 		}
 
 		builder.addConstructorArgReference(refToDataSourceSet ? dataSourceRef : simpleJdbcOperationsRef);
