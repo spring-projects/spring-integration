@@ -5,8 +5,10 @@
 
 package org.springframework.integration.jdbc;
 
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -14,14 +16,18 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.context.support.AbstractApplicationContext;
 import org.springframework.context.support.ClassPathXmlApplicationContext;
+import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.handler.DelayHandler;
+import org.springframework.integration.jdbc.store.JdbcMessageStore;
 import org.springframework.integration.store.MessageGroup;
 import org.springframework.integration.store.MessageGroupStore;
 import org.springframework.integration.store.SimpleMessageGroup;
 import org.springframework.integration.support.MessageBuilder;
+import org.springframework.integration.test.support.TestApplicationContextAware;
 import org.springframework.integration.test.util.TestUtils;
 import org.springframework.integration.util.UUIDConverter;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
@@ -31,6 +37,9 @@ import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.PollableChannel;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.transaction.TransactionManager;
+import org.springframework.transaction.interceptor.MatchAlwaysTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -41,8 +50,9 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
  * @author Artem Bilan
  * @author Gary Russell
  * @author Glenn Renfro
+ * @author Tanishq Choudhary
  */
-public class DelayerHandlerRescheduleIntegrationTests {
+public class DelayerHandlerRescheduleIntegrationTests implements TestApplicationContextAware {
 
 	public static final String DELAYER_ID = "delayerWithJdbcMS";
 
@@ -149,6 +159,114 @@ public class DelayerHandlerRescheduleIntegrationTests {
 		//On transaction rollback the delayed Message should remain in the persistent MessageStore
 		assertThat(messageStore.messageGroupSize(delayerMessageGroupId)).isEqualTo(1);
 		context.close();
+	}
+
+	@Test
+	public void testReleaseIsRetriedWithJdbcMessageStore() throws Exception {
+		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+		taskScheduler.initialize();
+		AtomicInteger attempts = new AtomicInteger();
+		CountDownLatch delivered = new CountDownLatch(1);
+		DirectChannel output = new DirectChannel();
+		output.subscribe(message -> {
+			if (attempts.incrementAndGet() < 3) {
+				throw new RuntimeException("intentional");
+			}
+			delivered.countDown();
+		});
+
+		JdbcMessageStore messageStore = new JdbcMessageStore(dataSource);
+		DelayHandler delayHandler = new DelayHandler("retryDelayer.messageGroupId");
+		delayHandler.setMessageStore(messageStore);
+		delayHandler.setDefaultDelay(100);
+		delayHandler.setRetryDelay(100);
+		delayHandler.setOutputChannel(output);
+		delayHandler.setTaskScheduler(taskScheduler);
+		delayHandler.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		delayHandler.setApplicationContext(TEST_INTEGRATION_CONTEXT);
+		delayHandler.afterPropertiesSet();
+
+		delayHandler.handleMessage(MessageBuilder.withPayload("test").build());
+
+		assertThat(delivered.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThat(attempts.get()).isEqualTo(3);
+		taskScheduler.destroy();
+	}
+
+	@Test
+	public void testTransactionalReleaseStopsAtMaxAttempts() throws Exception {
+		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+		taskScheduler.initialize();
+		AtomicInteger attempts = new AtomicInteger();
+		DirectChannel output = new DirectChannel();
+		output.subscribe(message -> {
+			attempts.incrementAndGet();
+			throw new RuntimeException("intentional");
+		});
+
+		JdbcMessageStore messageStore = new JdbcMessageStore(dataSource);
+		DelayHandler delayHandler = new DelayHandler("maxAttemptsDelayer.messageGroupId");
+		delayHandler.setMessageStore(messageStore);
+		delayHandler.setDefaultDelay(100);
+		delayHandler.setRetryDelay(100);
+		delayHandler.setMaxAttempts(2);
+		delayHandler.setDelayedAdviceChain(List.of(new TransactionInterceptor(
+				(TransactionManager) new DataSourceTransactionManager(dataSource),
+				new MatchAlwaysTransactionAttributeSource())));
+		delayHandler.setOutputChannel(output);
+		delayHandler.setTaskScheduler(taskScheduler);
+		delayHandler.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		delayHandler.setApplicationContext(TEST_INTEGRATION_CONTEXT);
+		delayHandler.afterPropertiesSet();
+
+		delayHandler.handleMessage(MessageBuilder.withPayload("test").build());
+
+		Thread.sleep(2000);
+
+		assertThat(attempts.get()).isEqualTo(2);
+		assertThat(messageStore.messageGroupSize("maxAttemptsDelayer.messageGroupId")).isEqualTo(1);
+		taskScheduler.destroy();
+	}
+
+	@Test
+	public void testTransactionalRetrySkipsMessageReleasedByAnotherInstance() throws Exception {
+		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+		taskScheduler.initialize();
+		AtomicInteger attempts = new AtomicInteger();
+		CountDownLatch firstAttempt = new CountDownLatch(1);
+		DirectChannel output = new DirectChannel();
+		output.subscribe(message -> {
+			attempts.incrementAndGet();
+			firstAttempt.countDown();
+			throw new RuntimeException("intentional");
+		});
+
+		JdbcMessageStore messageStore = new JdbcMessageStore(dataSource);
+		DelayHandler delayHandler = new DelayHandler("anotherInstanceDelayer.messageGroupId");
+		delayHandler.setMessageStore(messageStore);
+		delayHandler.setDefaultDelay(100);
+		delayHandler.setRetryDelay(1000);
+		delayHandler.setDelayedAdviceChain(List.of(new TransactionInterceptor(
+				(TransactionManager) new DataSourceTransactionManager(dataSource),
+				new MatchAlwaysTransactionAttributeSource())));
+		delayHandler.setOutputChannel(output);
+		delayHandler.setTaskScheduler(taskScheduler);
+		delayHandler.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		delayHandler.setApplicationContext(TEST_INTEGRATION_CONTEXT);
+		delayHandler.afterPropertiesSet();
+
+		delayHandler.handleMessage(MessageBuilder.withPayload("test").build());
+
+		assertThat(firstAttempt.await(10, TimeUnit.SECONDS)).isTrue();
+		// Wait for the rollback, then remove the message as another instance would do.
+		Thread.sleep(300);
+		assertThat(messageStore.messageGroupSize("anotherInstanceDelayer.messageGroupId")).isEqualTo(1);
+		messageStore.removeMessageGroup("anotherInstanceDelayer.messageGroupId");
+
+		Thread.sleep(2000);
+
+		assertThat(attempts.get()).isEqualTo(1);
+		taskScheduler.destroy();
 	}
 
 	@SuppressWarnings("unused")

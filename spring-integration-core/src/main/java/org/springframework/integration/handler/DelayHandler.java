@@ -90,6 +90,7 @@ import org.springframework.util.ObjectUtils;
  * @author Gary Russell
  * @author Christian Tzolov
  * @author Youbin Wu
+ * @author Tanishq Choudhary
  *
  * @since 1.0.3
  */
@@ -574,8 +575,9 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 	}
 
 	protected void rescheduleAt(Message<?> message, Date startTime) {
-		Runnable releaseTask = releaseTaskForMessage(message);
-		getTaskScheduler().schedule(releaseTask, startTime.toInstant());
+		// Retry with the same instance: it may already be removed from the store,
+		// and the delivery attempts are tracked by its identity.
+		getTaskScheduler().schedule(() -> releaseMessage(message), startTime.toInstant());
 	}
 
 	@SuppressWarnings("NullAway") // critical path
@@ -589,13 +591,23 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 			this.lock.unlock();
 		}
 
-		if (removed || this.deliveries.get(ObjectUtils.getIdentityHexString(message)).get() > 0) {
+		if (removed || (this.deliveries.get(ObjectUtils.getIdentityHexString(message)).get() > 0
+				&& !isRemovalRolledBackOnFailure())) {
 			handleMessageInternal(message);
 		}
 		else {
 			logger.debug(() -> "No message in the Message Store to release: " + message +
 					". Likely another instance has already released it.");
 		}
+	}
+
+	/**
+	 * With a transactional store, a failed attempt returns the message to the store.
+	 * If the message is not there on retry, another instance has already released it.
+	 */
+	private boolean isRemovalRolledBackOnFailure() {
+		return !(this.messageStore instanceof SimpleMessageStore)
+				&& TransactionSynchronizationManager.isActualTransactionActive();
 	}
 
 	@Override
