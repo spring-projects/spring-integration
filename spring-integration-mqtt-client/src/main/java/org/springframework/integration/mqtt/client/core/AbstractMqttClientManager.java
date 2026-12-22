@@ -179,9 +179,10 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 			throw new IllegalStateException("Could not connect the client", ex.getCause());
 		}
 		catch (InterruptedException ex) {
+			// Cancel the connect if it is still in progress, or disconnect the client if it has just connected.
+			// Before the interrupt flag is set again, so it does not affect a blocking disconnect.
+			stop();
 			Thread.currentThread().interrupt();
-			// The connect is still in progress: treat the manager as stopped, so it is cancelled or disconnected.
-			requestStop();
 			throw new IllegalStateException("Interrupted while connecting the client", ex);
 		}
 		finally {

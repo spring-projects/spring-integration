@@ -39,6 +39,11 @@ class Mqtt3ClientManagerReconnectLifecycleTests extends AbstractClientManagerRec
 	}
 
 	@Override
+	protected void connectAsync(Mqtt3Client client) {
+		client.toAsync().connect();
+	}
+
+	@Override
 	protected void disconnect(Mqtt3Client client) {
 		client.toBlocking().disconnect();
 	}

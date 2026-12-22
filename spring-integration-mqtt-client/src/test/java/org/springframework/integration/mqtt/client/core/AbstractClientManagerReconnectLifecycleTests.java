@@ -6,6 +6,7 @@
 package org.springframework.integration.mqtt.client.core;
 
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -74,6 +75,8 @@ abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient
 	 */
 	protected abstract AbstractMqttClientManager<C, ?> createClientManagerWithAsyncStart(
 			MqttClientBuilder clientBuilder);
+
+	protected abstract void connectAsync(C client);
 
 	protected abstract void disconnect(C client);
 
@@ -287,6 +290,46 @@ abstract class AbstractClientManagerReconnectLifecycleTests<C extends MqttClient
 
 		assertThat(clientManager.isRunning()).isTrue();
 		assertThat(clientManager.isConnected()).isTrue();
+	}
+
+	@Test
+	@Timeout(30)
+	void startWhileClientIsConnectingDoesNotConnectAgain() throws IOException {
+		try (var silentBroker = new ServerSocket(0)) {
+			// The broker never answers, so the client stays CONNECTING.
+			AbstractMqttClientManager<C, ?> clientManager = createClientManager(
+					MqttClient.builder().serverHost("localhost").serverPort(silentBroker.getLocalPort()));
+			clientManager.setApplicationEventPublisher(
+					event -> this.connectionFailedEvents.add((MqttConnectionFailedEvent) event));
+			clientManager.afterPropertiesSet();
+			connectAsync(clientManager.getClient());
+			assertThat(clientManager.getClient().getState()).isEqualTo(MqttClientState.CONNECTING);
+
+			clientManager.start();
+
+			assertThat(this.connectionFailedEvents).isEmpty();
+			assertThat(clientManager.isRunning()).isTrue();
+		}
+	}
+
+	@Test
+	@Timeout(30)
+	void closeAfterStartInterruptedInConnectCallbackDisconnectsClient() {
+		AbstractMqttClientManager<C, ?> clientManager = createClientManager(clientBuilder(100, 1000));
+		Thread startingThread = Thread.currentThread();
+		clientManager.addCallback(connectedContext -> {
+			startingThread.interrupt();
+			// Stay in the callback until start() has handled the interrupt.
+			await().atMost(Duration.ofSeconds(10)).until(() -> !clientManager.isRunning());
+		});
+
+		refreshContext(clientManager);
+		// Clear the interrupt flag, so it does not affect the rest of the test.
+		assertThat(Thread.interrupted()).isTrue();
+
+		this.context.close();
+
+		awaitDisconnected();
 	}
 
 	private AbstractMqttClientManager<C, ?> startClientManager(long initialDelayMillis, long maxDelayMillis) {

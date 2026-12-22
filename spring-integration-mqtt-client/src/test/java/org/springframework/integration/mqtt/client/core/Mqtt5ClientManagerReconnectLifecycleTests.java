@@ -39,6 +39,11 @@ class Mqtt5ClientManagerReconnectLifecycleTests extends AbstractClientManagerRec
 	}
 
 	@Override
+	protected void connectAsync(Mqtt5Client client) {
+		client.toAsync().connect();
+	}
+
+	@Override
 	protected void disconnect(Mqtt5Client client) {
 		client.toBlocking().disconnect();
 	}
