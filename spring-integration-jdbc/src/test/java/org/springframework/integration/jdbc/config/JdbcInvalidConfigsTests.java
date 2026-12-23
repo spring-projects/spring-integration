@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 /**
  * @author Yingzi Zhang
  *
- * @since 7.2.2
+ * @since 7.1.5
  */
 class JdbcInvalidConfigsTests {
 
