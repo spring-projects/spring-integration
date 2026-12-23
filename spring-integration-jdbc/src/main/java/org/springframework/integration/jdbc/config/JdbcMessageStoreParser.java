@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
  * @author Dave Syer
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -34,17 +35,17 @@ public class JdbcMessageStoreParser extends AbstractBeanDefinitionParser {
 		BeanDefinitionBuilder builder = BeanDefinitionBuilder.genericBeanDefinition(JdbcMessageStore.class);
 
 		String dataSourceRef = element.getAttribute("data-source");
-		String simpleJdbcOperationsRef = element.getAttribute("jdbc-operations");
+		String jdbcOperationsRef = element.getAttribute("jdbc-operations");
 		boolean refToDataSourceSet = StringUtils.hasText(dataSourceRef);
-		boolean refToSimpleJdbcOperationsSet = StringUtils.hasText(simpleJdbcOperationsRef);
-		if ((refToDataSourceSet && refToSimpleJdbcOperationsSet)
-				|| (!refToDataSourceSet && !refToSimpleJdbcOperationsSet)) {
+		boolean refToJdbcOperationsSet = StringUtils.hasText(jdbcOperationsRef);
+		if ((refToDataSourceSet && refToJdbcOperationsSet)
+				|| (!refToDataSourceSet && !refToJdbcOperationsSet)) {
 			parserContext.getReaderContext().error(
 					"Exactly one of the attributes data-source or "
-							+ "simple-jdbc-operations should be set for the JDBC message-store", source);
+							+ "jdbc-operations should be set for the JDBC message-store", source);
 		}
 
-		builder.addConstructorArgReference(refToDataSourceSet ? dataSourceRef : simpleJdbcOperationsRef);
+		builder.addConstructorArgReference(refToDataSourceSet ? dataSourceRef : jdbcOperationsRef);
 
 		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(builder, element, "serializer");
 		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(builder, element, "deserializer");

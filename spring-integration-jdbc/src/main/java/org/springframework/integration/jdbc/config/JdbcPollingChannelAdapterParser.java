@@ -20,6 +20,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Jonas Partner
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -45,7 +46,7 @@ public class JdbcPollingChannelAdapterParser extends AbstractPollingInboundChann
 		if ((refToDataSourceSet && refToJdbcOperationsSet)
 				|| (!refToDataSourceSet && !refToJdbcOperationsSet)) {
 			parserContext.getReaderContext().error("Exactly one of the attributes data-source or " +
-					"simple-jdbc-operations should be set for the JDBC inbound-channel-adapter", source);
+					"jdbc-operations should be set for the JDBC inbound-channel-adapter", source);
 		}
 		String query = IntegrationNamespaceUtils.getTextFromAttributeOrNestedElement(element, "query", parserContext);
 		if (!StringUtils.hasText(query)) {

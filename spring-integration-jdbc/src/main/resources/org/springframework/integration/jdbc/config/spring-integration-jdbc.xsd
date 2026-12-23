@@ -536,7 +536,7 @@
 			<xsd:annotation>
 				<xsd:documentation>
 					Reference to a data source to use to access the database.
-					Either this or the simple-jdbc-operations must be specified
+					Either this or the jdbc-operations must be specified
 					(but not both).
 				</xsd:documentation>
 				<xsd:appinfo>
