@@ -94,6 +94,7 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 
 	@Override
 	public void onConnected(MqttClientConnectedContext context) {
+		// TODO until the fix in the HiveMQ client: https://github.com/spring-projects/spring-integration/issues/12045
 		if (isStopPending()) {
 			// The client has reconnected after stop().
 			getClient().toAsync().disconnect()

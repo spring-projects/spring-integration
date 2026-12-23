@@ -61,6 +61,7 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	/**
 	 * Whether {@code stop()} has been called, and the client has not been disconnected yet.
 	 */
+	// TODO until the fix in the HiveMQ client: https://github.com/spring-projects/spring-integration/issues/12045
 	private volatile boolean stopPending;
 
 	protected final C mqttClientConfig;
