@@ -6,7 +6,10 @@
 package org.springframework.integration.grpc.inbound;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.grpc.BindableService;
@@ -14,10 +17,12 @@ import io.grpc.MethodDescriptor;
 import io.grpc.ServerServiceDefinition;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 import reactor.core.publisher.Mono;
@@ -196,7 +201,7 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 
 		AtomicReference<FluxSink<Object>> replySink = new AtomicReference<>();
 		AtomicReference<@Nullable StatusRuntimeException> failure = new AtomicReference<>();
-		Flux.create(replySink::set)
+		Disposable responses = Flux.create(replySink::set)
 				.subscribe(responseObserver::onNext,
 						t -> responseObserver.onError(toGrpcStatusException(t)),
 						() -> {
@@ -209,18 +214,33 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 							}
 						});
 		FluxSink<Object> replies = replySink.get();
+		// Stops the reply timers when the call ends, for example, on a client cancel
+		Sinks.Empty<Object> callEnd = Sinks.empty();
+		replies.onDispose(callEnd::tryEmitEmpty);
+		// One for the request stream, plus one for each request whose reply has not completed
+		AtomicInteger pending = new AtomicInteger(1);
+		Runnable completeWhenNothingPending = () -> {
+			if (pending.decrementAndGet() == 0) {
+				replies.complete();
+			}
+		};
+		if (responseObserver instanceof ServerCallStreamObserver<?> serverCallStreamObserver) {
+			serverCallStreamObserver.setOnCancelHandler(responses::dispose);
+		}
 
 		return new StreamObserver<>() {
 
 			@Override
 			public void onNext(Object value) {
-				sendRequestAndProduceReply(methodDescriptor, value)
+				pending.incrementAndGet();
+				replyOrTimeout(methodDescriptor, sendRequestAndProduceReply(methodDescriptor, value), callEnd.asMono())
 						.subscribe(replies::next,
 								t -> {
 									failure.compareAndSet(null, toGrpcStatusException(t));
 									// Not 'replies.error()': an error racing with a reply can end as a normal completion
 									replies.complete();
-								});
+								},
+								completeWhenNothingPending);
 			}
 
 			@Override
@@ -230,10 +250,29 @@ public class GrpcInboundGateway extends MessagingGatewaySupport implements Binda
 
 			@Override
 			public void onCompleted() {
-				replies.complete();
+				completeWhenNothingPending.run();
 			}
 
 		};
+	}
+
+	private Mono<?> replyOrTimeout(MethodDescriptor<?, ?> methodDescriptor, Mono<?> reply, Mono<?> callEnd) {
+		long replyTimeout = this.messagingTemplate.getReceiveTimeout();
+		if (replyTimeout < 0) {
+			return reply;
+		}
+
+		Mono<?> timeout =
+				Mono.fromRunnable(() ->
+						logger.debug(LogMessage.format("No reply for a request of [%s] within %d ms",
+								methodDescriptor.getFullMethodName(), replyTimeout)));
+		if (replyTimeout > 0) {
+			// 'Mono.delay()' converts to nanoseconds, which overflows for a very large 'Duration.ofMillis()'
+			timeout = Mono.delay(Duration.ofNanos(TimeUnit.MILLISECONDS.toNanos(replyTimeout))).then(timeout);
+		}
+
+		// Unlike 'timeout()', starts the timer after the request is sent, so a synchronous reply always wins
+		return Mono.<Object>firstWithSignal(reply, timeout, callEnd);
 	}
 
 	private Mono<?> sendRequestAndProduceReply(MethodDescriptor<?, ?> serviceMethod, Object requestPayload) {
