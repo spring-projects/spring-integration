@@ -5,6 +5,7 @@
 
 package org.springframework.integration.mqtt.client.core;
 
+import com.hivemq.client.mqtt.MqttClientState;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5ClientConfig;
@@ -19,6 +20,7 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  * @author Jiandong Ma
  * @author Artem Bilan
  * @author Byeonghun Hwang
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -74,8 +76,9 @@ public class Mqtt5ClientManager extends AbstractMqttClientManager<Mqtt5Client, M
 		cancelStopRequest();
 		this.lock.lock();
 		try {
-			if (!getClient().getState().isConnectedOrReconnect()) {
-				getClient().toBlocking().connect(this.mqttConnect);
+			// HiveMQ accepts a connect only from DISCONNECTED: a connecting or reconnecting client goes on by itself.
+			if (getClient().getState() == MqttClientState.DISCONNECTED) {
+				connectAndAwaitFirstAttempt(() -> getClient().toAsync().connect(this.mqttConnect));
 			}
 		}
 		catch (RuntimeException ex) {
