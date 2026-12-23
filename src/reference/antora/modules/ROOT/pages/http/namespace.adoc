@@ -449,9 +449,9 @@ public class UriVariablesBean {
     private static final ExpressionParser EXPRESSION_PARSER = new SpelExpressionParser();
 
     public Map<String, ?> populate(Object payload) {
-        Map<String, Object> variables = new HashMap<String, Object>();
-        if (payload instanceOf String.class)) {
-            variables.put("foo", "foo"));
+        Map<String, Object> variables = new HashMap<>();
+        if (payload instanceof String) {
+            variables.put("key", "value");
         }
         else {
             variables.put("foo", EXPRESSION_PARSER.parseExpression("headers.bar"));
