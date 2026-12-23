@@ -233,7 +233,7 @@ Java DSL::
 public IntegrationFlow someFlow() {
     return IntegrationFlow
              .from("in")
-             .transform("new String(payload, headers['myCharset']")
+             .transform("new String(payload, headers['myCharset'])")
              .channel("out")
              .get();
 }
@@ -244,7 +244,7 @@ XML::
 [source, xml, role="secondary"]
 ----
 <int:transformer input-channel="in" output-channel="out"
-       expression="new String(payload, headers['myCharset']" />
+       expression="new String(payload, headers['myCharset'])" />
 ----
 ======
 
