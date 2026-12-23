@@ -92,9 +92,10 @@ The downstream logic can be type-safe and deal with gRPC messages in a similar w
 
 The `MethodDescriptor.MethodType.UNARY` and `MethodDescriptor.MethodType.BIDI_STREAMING` are the same from the downstream handling logic perspective.
 In other words, the `BIDI_STREAMING` is handled as a loop on request items and the gateway writes each reply to the response `StreamObserver` as it arrives.
-When the client finishes sending requests, the gateway completes the response once the pending replies have been sent.
-The wait is limited by the `replyTimeout` of the gateway: a reply that has not arrived by then is treated as no reply, for example, when a filter discards the request.
-With a `replyTimeout` of `0` the gateway does not wait for pending replies, and with a negative value it waits without a limit.
+When the client finishes sending requests, the gateway completes the response once every pending request has its reply or has timed out.
+The `replyTimeout` of the gateway applies to each `BIDI_STREAMING` request: a request without a reply in time, for example, one discarded by a filter, is treated as having no reply, and a reply or an error that arrives later is ignored.
+With a `replyTimeout` of `0` the gateway does not wait for a reply after the request is sent to the flow, and with a negative value it waits without a limit.
+To limit the whole call, set a deadline on the client.
 For different `BIDI_STREAMING` logic, the regular gRPC service implementation is recommended.
 
 The `MethodDescriptor.MethodType.CLIENT_STREAMING` mode produces a message with a `Flux` as a payload of gRPC request items.

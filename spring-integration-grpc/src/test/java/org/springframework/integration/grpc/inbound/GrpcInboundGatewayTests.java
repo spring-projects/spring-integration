@@ -9,8 +9,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -27,8 +31,14 @@ import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
+import reactor.test.scheduler.VirtualTimeScheduler;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
@@ -51,8 +61,15 @@ import org.springframework.util.StringUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.after;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -206,68 +223,52 @@ class GrpcInboundGatewayTests {
 	}
 
 	@Test
-	void bidiStreamingCompletesAfterReplyTimeoutForDiscardedRequest() throws InterruptedException {
-		List<HelloReply> replies = new ArrayList<>();
-		AtomicReference<Throwable> error = new AtomicReference<>();
-		CountDownLatch replyLatch = new CountDownLatch(1);
-
-		this.helloWorldService.setReplyTimeout(500);
+	void bidiStreamingReplyTimeoutForEachRequest() {
+		TestConfig.heldReplies.clear();
+		ServerCall<HelloRequest, HelloReply> serverCall = mock();
+		ServerCall.Listener<HelloRequest> listener = startBidiCall(serverCall);
+		VirtualTimeScheduler scheduler = VirtualTimeScheduler.getOrSet();
 		try {
-			StreamObserver<HelloRequest> requestStreamObserver =
-					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(replies::add, error::set, replyLatch));
+			listener.onMessage(newHelloRequest("Held 1"));
+			listener.onMessage(newHelloRequest("Held 2"));
+			scheduler.advanceTimeBy(Duration.ofMillis(IntegrationContextUtils.DEFAULT_TIMEOUT - 1));
+			listener.onMessage(newHelloRequest("Held 3"));
+			scheduler.advanceTimeBy(Duration.ofMillis(1));
 
-			requestStreamObserver.onNext(newHelloRequest("Discarded"));
-			requestStreamObserver.onNext(newHelloRequest("Late Anna"));
-			requestStreamObserver.onCompleted();
+			// Only the last request has not timed out yet
+			TestConfig.heldReply("Held 1").tryEmitValue(TestConfig.newHelloReply("First"));
+			TestConfig.heldReply("Held 2").tryEmitError(Status.UNAVAILABLE.asRuntimeException());
+			TestConfig.heldReply("Held 3").tryEmitValue(TestConfig.newHelloReply("Third"));
 
-			assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+			verify(serverCall).sendMessage(any());
+			verify(serverCall).sendMessage(TestConfig.newHelloReply("Third"));
+
+			listener.onMessage(newHelloRequest("Discarded"));
+			listener.onHalfClose();
+			verify(serverCall, never()).close(any(), any());
+
+			scheduler.advanceTimeBy(Duration.ofMillis(IntegrationContextUtils.DEFAULT_TIMEOUT));
+			verify(serverCall).close(eq(Status.OK), any());
 		}
 		finally {
-			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
+			VirtualTimeScheduler.reset();
 		}
-
-		assertThat(error.get()).isNull();
-		assertThat(replies).extracting(HelloReply::getMessage).containsExactly("Hello Late Anna");
 	}
 
 	@Test
-	void bidiStreamingReplyTimeoutDoesNotApplyBeforeHalfClose() throws InterruptedException {
+	void bidiStreamingSynchronousReplyWithZeroReplyTimeout() throws InterruptedException {
 		List<HelloReply> replies = new ArrayList<>();
-		CountDownLatch replyLatch = new CountDownLatch(1);
-		CountDownLatch completionLatch = new CountDownLatch(1);
-
-		this.helloWorldService.setReplyTimeout(10);
-		try {
-			StreamObserver<HelloRequest> requestStreamObserver =
-					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> {
-						replies.add(reply);
-						replyLatch.countDown();
-					}, completionLatch));
-
-			requestStreamObserver.onNext(newHelloRequest("Late Anna"));
-			assertThat(replyLatch.await(10, TimeUnit.SECONDS)).isTrue();
-			requestStreamObserver.onCompleted();
-
-			assertThat(completionLatch.await(10, TimeUnit.SECONDS)).isTrue();
-		}
-		finally {
-			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
-		}
-
-		assertThat(replies).extracting(HelloReply::getMessage).containsExactly("Hello Late Anna");
-	}
-
-	@Test
-	void bidiStreamingDoesNotWaitWithZeroReplyTimeout() throws InterruptedException {
 		AtomicReference<Throwable> error = new AtomicReference<>();
 		CountDownLatch completionLatch = new CountDownLatch(1);
 
 		this.helloWorldService.setReplyTimeout(0);
 		try {
 			StreamObserver<HelloRequest> requestStreamObserver =
-					this.testHelloWorldStub.bidiStreamHello(newReplyObserver(reply -> { }, error::set, completionLatch));
+					this.testHelloWorldStub.bidiStreamHello(
+							newReplyObserver(replies::add, error::set, completionLatch));
 
 			requestStreamObserver.onNext(newHelloRequest("Discarded"));
+			requestStreamObserver.onNext(newHelloRequest("Blocking Anna"));
 			requestStreamObserver.onCompleted();
 
 			assertThat(completionLatch.await(10, TimeUnit.SECONDS)).isTrue();
@@ -277,30 +278,93 @@ class GrpcInboundGatewayTests {
 		}
 
 		assertThat(error.get()).isNull();
+		assertThat(replies).extracting(HelloReply::getMessage).containsExactly("Hello Blocking Anna");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void bidiStreamingPendingRequestsReleasedWhenCallEnds(boolean cancel) {
+		TestConfig.heldReplies.clear();
+		ServerCall<HelloRequest, HelloReply> serverCall = mock();
+		ServerCall.Listener<HelloRequest> listener = startBidiCall(serverCall);
+		Disposable replyTimer = mock();
+		Scheduler scheduler = mock();
+		given(scheduler.schedule(any(), anyLong(), any())).willReturn(replyTimer);
+		Schedulers.Snapshot schedulers = Schedulers.setFactoryWithSnapshot(new Schedulers.Factory() {
+
+			@Override
+			public Scheduler newParallel(int parallelism, ThreadFactory threadFactory) {
+				return scheduler;
+			}
+
+		});
+		try {
+			listener.onMessage(newHelloRequest("Discarded"));
+			listener.onMessage(newHelloRequest("Held"));
+			verify(replyTimer, never()).dispose();
+
+			if (cancel) {
+				listener.onHalfClose();
+				listener.onCancel();
+			}
+			else {
+				listener.onMessage(newHelloRequest("Error"));
+			}
+			verify(replyTimer, times(2)).dispose();
+		}
+		finally {
+			Schedulers.resetFrom(schedulers);
+		}
+
+		TestConfig.heldReply("Held").tryEmitValue(TestConfig.newHelloReply("Hello Held"));
+		verify(serverCall, never()).sendMessage(any());
+		verify(serverCall, times(cancel ? 0 : 1)).close(any(), any());
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
-	void bidiStreamingCancelStopsWaitForReplies() {
+	void bidiStreamingQueuedRepliesKeepArrivalOrderBeforeError() {
+		TestConfig.heldReplies.clear();
 		ServerCall<HelloRequest, HelloReply> serverCall = mock();
+		// The held requests are answered while the reply for "Anna" is being sent
+		willAnswer(invocation -> {
+			TestConfig.heldReply("Held 2").tryEmitValue(TestConfig.newHelloReply("Second"));
+			TestConfig.heldReply("Held 1").tryEmitValue(TestConfig.newHelloReply("First"));
+			TestConfig.heldReply("Held 3").tryEmitError(Status.UNAVAILABLE.asRuntimeException());
+			TestConfig.heldReply("Held 4").tryEmitError(Status.ABORTED.asRuntimeException());
+			return null;
+		}).given(serverCall).sendMessage(TestConfig.newHelloReply("Hello Anna"));
+		ServerCall.Listener<HelloRequest> listener = startBidiCall(serverCall);
+
+		for (String name : new String[] {"Held 1", "Held 2", "Held 3", "Held 4", "Anna"}) {
+			listener.onMessage(newHelloRequest(name));
+		}
+
+		InOrder inOrder = inOrder(serverCall);
+		inOrder.verify(serverCall).sendMessage(TestConfig.newHelloReply("Hello Anna"));
+		inOrder.verify(serverCall).sendMessage(TestConfig.newHelloReply("Second"));
+		inOrder.verify(serverCall).sendMessage(TestConfig.newHelloReply("First"));
+		inOrder.verify(serverCall).close(argThat(status -> status.getCode() == Status.Code.UNAVAILABLE), any());
+	}
+
+	@Test
+	void bidiStreamingRequestsHandledOnCallerThread() {
+		TestConfig.requestThreads.clear();
+		ServerCall.Listener<HelloRequest> listener = startBidiCall(mock());
+
+		// Enough requests for the first asynchronous replies to arrive in between
+		for (int i = 0; i < 5000; i++) {
+			listener.onMessage(newHelloRequest("Async " + i));
+		}
+
+		assertThat(TestConfig.requestThreads).containsExactly(Thread.currentThread());
+	}
+
+	@SuppressWarnings("unchecked")
+	private ServerCall.Listener<HelloRequest> startBidiCall(ServerCall<HelloRequest, HelloReply> serverCall) {
 		ServerMethodDefinition<HelloRequest, HelloReply> bidiMethod =
 				(ServerMethodDefinition<HelloRequest, HelloReply>) this.helloWorldService.bindService()
 						.getMethod(TestHelloWorldGrpc.getBidiStreamHelloMethod().getFullMethodName());
-
-		this.helloWorldService.setReplyTimeout(200);
-		try {
-			ServerCall.Listener<HelloRequest> listener =
-					bidiMethod.getServerCallHandler().startCall(serverCall, new Metadata());
-
-			listener.onMessage(newHelloRequest("Discarded"));
-			listener.onHalfClose();
-			listener.onCancel();
-
-			verify(serverCall, after(400).never()).close(any(), any());
-		}
-		finally {
-			this.helloWorldService.setReplyTimeout(IntegrationContextUtils.DEFAULT_TIMEOUT);
-		}
+		return bidiMethod.getServerCallHandler().startCall(serverCall, new Metadata());
 	}
 
 	@Test
@@ -414,6 +478,14 @@ class GrpcInboundGatewayTests {
 	@EnableIntegration
 	static class TestConfig {
 
+		static final Map<String, Sinks.One<HelloReply>> heldReplies = new ConcurrentHashMap<>();
+
+		static final Set<Thread> requestThreads = ConcurrentHashMap.newKeySet();
+
+		static Sinks.One<HelloReply> heldReply(String name) {
+			return heldReplies.computeIfAbsent(name, key -> Sinks.one());
+		}
+
 		@Bean
 		TestHelloWorldGrpc.TestHelloWorldBlockingStub testHelloWorldBlockingStub(ManagedChannel grpcChannel) {
 			return TestHelloWorldGrpc.newBlockingStub(grpcChannel);
@@ -480,7 +552,14 @@ class GrpcInboundGatewayTests {
 			if (helloRequest.getName().startsWith("Late ")) {
 				return Mono.just(reply).delayElement(Duration.ofMillis(100));
 			}
+			if (helloRequest.getName().startsWith("Held")) {
+				return heldReply(helloRequest.getName()).asMono();
+			}
+			if (helloRequest.getName().startsWith("Blocking ")) {
+				return Mono.just(reply).delayElement(Duration.ofMillis(100)).block();
+			}
 			if (helloRequest.getName().startsWith("Async ")) {
+				requestThreads.add(Thread.currentThread());
 				return Mono.just(reply).delayElement(Duration.ofMillis(10));
 			}
 			return reply;
