@@ -14,8 +14,10 @@ import java.util.concurrent.locks.ReentrantLock;
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.MqttClientBuilder;
 import com.hivemq.client.mqtt.MqttClientConfig;
+import com.hivemq.client.mqtt.MqttClientState;
 import com.hivemq.client.mqtt.lifecycle.MqttClientAutoReconnect;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedListener;
+import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedListener;
 
 import org.springframework.beans.factory.InitializingBean;
@@ -27,11 +29,17 @@ import org.springframework.core.log.LogAccessor;
 /**
  * Abstract class for MQTT client managers which can be a base for any common v3/v5 client manager implementation.
  * Contains some basic utility and implementation-agnostic fields and methods.
+ * <p>
+ * If the client is reconnecting when {@code stop()} is called, the reconnect ends only with its next attempt.
+ * A {@code start()} called while that attempt is ending may leave the client disconnected.
+ * The same applies to a {@code start()} called before that attempt, if a subclass overrides it
+ * without calling {@code super.start()}.
  *
  * @param <T> MQTT client type
  * @param <C> MQTT client config
  *
  * @author Jiandong Ma
+ * @author Byeonghun Hwang
  *
  * @since 7.2
  */
@@ -49,6 +57,12 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 	protected final Lock lock = new ReentrantLock();
 
 	protected final Set<ConnectCallback> connectCallbacks = Collections.synchronizedSet(new HashSet<>());
+
+	/**
+	 * Whether {@code stop()} has been called, and the client has not been disconnected yet.
+	 */
+	// TODO until the fix in the HiveMQ client: https://github.com/spring-projects/spring-integration/issues/12045
+	private volatile boolean stopPending;
 
 	protected final C mqttClientConfig;
 
@@ -115,7 +129,51 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 			builder = builder.addDisconnectedListener(disconnectedListener);
 		}
 
-		return builder;
+		// Added last, so it overrides any reconnect decision made by the listeners above.
+		return builder.addDisconnectedListener(this::cancelReconnectIfStopPending);
+	}
+
+	/**
+	 * The HiveMQ client cannot be disconnected while it is waiting for a reconnect,
+	 * so the reconnect is cancelled when the next attempt fails.
+	 * If that attempt succeeds, the client is disconnected in {@code onConnected()}, and this listener is called then.
+	 * @param context the disconnected context.
+	 */
+	private void cancelReconnectIfStopPending(MqttClientDisconnectedContext context) {
+		if (this.stopPending) {
+			context.getReconnector().reconnect(false);
+			this.stopPending = false;
+		}
+	}
+
+	/**
+	 * Stop the client on its next connected or disconnected event.
+	 * Must be called without holding the {@link #lock}: a {@code start()} that waits for the broker holds it,
+	 * and returns only when its reconnect is cancelled.
+	 */
+	void requestStop() {
+		this.stopPending = true;
+	}
+
+	/**
+	 * Clear the stop request if there is no event to wait for, because the client is disconnected.
+	 */
+	void clearStopRequestIfDisconnected() {
+		if (this.mqttClient.getState() == MqttClientState.DISCONNECTED) {
+			this.stopPending = false;
+		}
+	}
+
+	/**
+	 * Let a reconnect that {@code stop()} has not ended yet continue.
+	 * Must be called without holding the {@link #lock}, so it does not clear the request of a later {@code stop()}.
+	 */
+	void cancelStopRequest() {
+		this.stopPending = false;
+	}
+
+	boolean isStopPending() {
+		return this.stopPending;
 	}
 
 	@Override
@@ -165,9 +223,14 @@ public abstract class AbstractMqttClientManager<T extends MqttClient, C extends 
 		return this.phase;
 	}
 
+	/**
+	 * Return {@code true} if the client is connected or reconnecting, and {@code stop()} has not been called.
+	 * A reconnecting client is reported as running, so the application context stops it on shutdown.
+	 * @return whether this manager is running.
+	 */
 	@Override
 	public boolean isRunning() {
-		return isConnected();
+		return !this.stopPending && this.mqttClient.getState().isConnectedOrReconnect();
 	}
 
 	@Override

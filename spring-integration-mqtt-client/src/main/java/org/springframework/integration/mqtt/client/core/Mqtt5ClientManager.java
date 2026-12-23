@@ -18,6 +18,7 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  *
  * @author Jiandong Ma
  * @author Artem Bilan
+ * @author Byeonghun Hwang
  *
  * @since 7.2
  */
@@ -70,9 +71,10 @@ public class Mqtt5ClientManager extends AbstractMqttClientManager<Mqtt5Client, M
 
 	@Override
 	public void start() {
+		cancelStopRequest();
 		this.lock.lock();
 		try {
-			if (!isConnected()) {
+			if (!getClient().getState().isConnectedOrReconnect()) {
 				getClient().toBlocking().connect(this.mqttConnect);
 			}
 		}
@@ -87,6 +89,7 @@ public class Mqtt5ClientManager extends AbstractMqttClientManager<Mqtt5Client, M
 
 	@Override
 	public void stop() {
+		requestStop();
 		this.lock.lock();
 		try {
 			if (isConnected()) {
@@ -97,12 +100,24 @@ public class Mqtt5ClientManager extends AbstractMqttClientManager<Mqtt5Client, M
 			logger.error(ex, "Could not disconnect from the client");
 		}
 		finally {
+			clearStopRequestIfDisconnected();
 			this.lock.unlock();
 		}
 	}
 
 	@Override
 	public void onConnected(MqttClientConnectedContext context) {
+		// TODO until the fix in the HiveMQ client: https://github.com/spring-projects/spring-integration/issues/12045
+		if (isStopPending()) {
+			// The client has reconnected after stop().
+			getClient().toAsync().disconnect(this.mqttDisConnect)
+					.whenComplete((result, ex) -> {
+						if (ex != null) {
+							logger.warn(ex, "Could not disconnect the client reconnected after stop()");
+						}
+					});
+			return;
+		}
 		this.connectCallbacks.forEach(connectCallback -> connectCallback.onClientConnected(context));
 	}
 
