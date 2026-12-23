@@ -451,7 +451,7 @@ public class UriVariablesBean {
     public Map<String, ?> populate(Object payload) {
         Map<String, Object> variables = new HashMap<>();
         if (payload instanceof String) {
-            variables.put("foo", "foo");
+            variables.put("key", "value");
         }
         else {
             variables.put("foo", EXPRESSION_PARSER.parseExpression("headers.bar"));
