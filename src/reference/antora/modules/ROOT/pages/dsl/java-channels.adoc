@@ -78,12 +78,13 @@ public IntegrationFlow endFlow() {
 
 The result of that bad example is the following exception:
 
-```
+[source,bash]
+----
 Caused by: java.lang.IllegalStateException:
 Could not register object [queueChannel] under bean name 'queueChannel':
      there is already object [queueChannel] bound
 	    at o.s.b.f.s.DefaultSingletonBeanRegistry.registerSingleton(DefaultSingletonBeanRegistry.java:129)
-```
+----
 
 To make it work, you need to declare `@Bean` for that channel and use its bean method from different `IntegrationFlow` instances.
 
