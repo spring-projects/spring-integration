@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 
 import org.apache.commons.logging.Log;
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.DefaultLocale;
 import org.mockito.ArgumentMatchers;
 
 import org.springframework.beans.DirectFieldAccessor;
@@ -28,6 +29,7 @@ import org.springframework.messaging.support.GenericMessage;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -41,6 +43,7 @@ import static org.mockito.Mockito.when;
  * @author Artem Bilan
  * @author Andriy Kryvtsun
  * @author Glenn Renfro
+ * @author DaZuiZui
  *
  * @since 2.0
  */
@@ -55,6 +58,12 @@ public class LoggingHandlerTests implements TestApplicationContextAware {
 
 	@Autowired
 	MessageChannel input;
+
+	@Test
+	@DefaultLocale("tr-TR")
+	public void lowercaseInfoWithTurkishDefaultLocale() {
+		assertThat(new LoggingHandler("info").getLevel()).isEqualTo(Level.INFO);
+	}
 
 	@Test
 	public void logWithExpression() {
