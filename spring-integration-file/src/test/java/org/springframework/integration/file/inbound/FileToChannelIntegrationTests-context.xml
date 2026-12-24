@@ -16,6 +16,8 @@
 
 	<!-- under test -->
 	<file:inbound-channel-adapter
+			id="fileInboundChannelAdapter"
+			auto-startup="false"
 			directory="#{inputDirectory.path}"
 			channel="fileMessages" filter="compositeFilter"/>
 
