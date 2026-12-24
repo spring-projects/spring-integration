@@ -5,4 +5,6 @@ dependencies {
 
     testImplementation project(':spring-integration-jmx')
     testImplementation 'tools.jackson.core:jackson-databind'
+    testImplementation project(':spring-integration-json')
+    testImplementation libs.com.jayway.jsonpath
 }

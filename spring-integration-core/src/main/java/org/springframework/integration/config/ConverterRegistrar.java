@@ -15,10 +15,11 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.core.convert.support.ConversionServiceFactory;
 import org.springframework.core.convert.support.GenericConversionService;
-import org.springframework.integration.json.JsonNodeWrapperConverter;
-import org.springframework.integration.support.json.JacksonPresent;
 import org.springframework.integration.support.utils.IntegrationUtils;
 import org.springframework.util.Assert;
+
+import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.springframework.util.ClassUtils;
 
 /**
  * Utility class that keeps track of a set of Converters in order to register
@@ -64,13 +65,11 @@ class ConverterRegistrar implements InitializingBean, ApplicationContextAware {
 						.values()
 						.stream().map(IntegrationConverterRegistration::converter)
 						.collect(Collectors.toSet());
-		if (JacksonPresent.isJackson3Present()) {
-			converters.add(new JsonNodeWrapperConverter());
-		}
 
-		if (JacksonPresent.isJackson2Present()) {
-			converters.add(new org.springframework.integration.json.JsonNodeWrapperToJsonNodeConverter());
-		}
+		SpringFactoriesLoader.loadFactories(IntegrationConverterFactory.class,
+						ClassUtils.getDefaultClassLoader())
+				.forEach(factory -> converters.addAll(factory.createConverters()));
+
 		ConversionServiceFactory.registerConverters(converters, conversionService);
 	}
 

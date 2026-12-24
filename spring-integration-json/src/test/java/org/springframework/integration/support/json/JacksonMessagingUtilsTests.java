@@ -32,6 +32,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.util.UUID;
+
+import org.springframework.integration.store.MessageGroupMetadata;
+import org.springframework.integration.store.MessageMetadata;
+
+import org.springframework.integration.store.MessageHolder;
+import org.springframework.integration.handler.DelayHandler.DelayedMessageWrapper;
+
 /**
  * @author Jooyoung Pyoung
  * @author Artem Bilan
@@ -53,6 +61,7 @@ class JacksonMessagingUtilsTests {
 		KotlinModule kotlinModule = new KotlinModule.Builder().build();
 		Set<String> registeredModuleNames = getModuleNames(mapper.registeredModules().stream());
 		assertThat(registeredModuleNames).contains(kotlinModule.getModuleName());
+		assertThat(registeredModuleNames).contains("SpringIntegrationJson");
 	}
 
 	@Test
@@ -206,6 +215,102 @@ class JacksonMessagingUtilsTests {
 	void shouldDeserializeTrustedGenericTypeIds() {
 		assertThat(mapper.readValue("[\"java.util.ArrayList<java.lang.String>\",[\"value\"]]", Object.class))
 				.isEqualTo(List.of("value"));
+	}
+
+	@Test
+	void shouldDeserializeMessageMetadata() throws Exception {
+		UUID messageId = UUID.randomUUID();
+
+		String json = """
+            {
+                "@class": "org.springframework.integration.store.MessageMetadata",
+                "messageId": "%s",
+                "timestamp": 12345
+            }
+            """.formatted(messageId);
+
+		MessageMetadata metadata = mapper.readValue(json, MessageMetadata.class);
+
+		assertThat(metadata.getMessageId()).isEqualTo(messageId);
+		assertThat(metadata.getTimestamp()).isEqualTo(12345);
+	}
+
+	@Test
+	void shouldDeserializeMessageGroupMetadata() throws Exception {
+		UUID messageId = UUID.randomUUID();
+
+		String json = """
+            {
+                "@class": "org.springframework.integration.store.MessageGroupMetadata",
+                "messageIds": ["java.util.LinkedList", ["%s"]],
+                "timestamp": 12345,
+                "complete": true,
+                "lastModified": 67890,
+                "lastReleasedMessageSequenceNumber": 3,
+                "condition": "test"
+            }
+            """.formatted(messageId);
+
+		try {
+			MessageGroupMetadata metadata = mapper.readValue(json, MessageGroupMetadata.class);
+			assertThat(metadata.getMessageIds()).containsExactly(messageId);
+		}
+		catch (Exception ex) {
+			ex.printStackTrace();
+			throw ex;
+		}
+	}
+
+	@Test
+	void shouldDeserializeMessageHolder() throws Exception {
+		UUID messageId = UUID.randomUUID();
+
+		String json = """
+            {
+                "@class": "org.springframework.integration.store.MessageHolder",
+                "message": {
+                    "@class": "org.springframework.messaging.support.GenericMessage",
+                    "payload": "test",
+                    "headers": {
+				            "@class": "java.util.HashMap",
+				            "id": "%s"
+				    }
+                }
+            }
+            """.formatted(messageId);
+
+		MessageHolder holder = mapper.readValue(json, MessageHolder.class);
+
+		assertThat(holder.getMessage().getPayload()).isEqualTo("test");
+		assertThat(holder.getMessage().getHeaders().getId()).isEqualTo(messageId);
+		assertThat(holder.getMessageMetadata().getMessageId()).isEqualTo(messageId);
+	}
+
+	@Test
+	void shouldDeserializeDelayedMessageWrapper() throws Exception {
+		UUID messageId = UUID.randomUUID();
+		long requestDate = 123456789L;
+
+		String json = """
+            {
+                "@class": "org.springframework.integration.handler.DelayHandler$DelayedMessageWrapper",
+                "original": {
+                    "@class": "org.springframework.messaging.support.GenericMessage",
+                    "payload": "test",
+                    "headers": {
+                        "@class": "java.util.HashMap",
+                        "id": "%s"
+                    }
+                },
+                "requestDate": %d
+            }
+            """.formatted(messageId, requestDate);
+
+		DelayedMessageWrapper wrapper = mapper.readValue(json, DelayedMessageWrapper.class);
+
+		assertThat(wrapper.getOriginal().getPayload()).isEqualTo("test");
+		assertThat(wrapper.getOriginal().getHeaders().getId()).isEqualTo(messageId);
+		assertThat(wrapper.getRequestDate()).isEqualTo(requestDate);
 	}
 
 }

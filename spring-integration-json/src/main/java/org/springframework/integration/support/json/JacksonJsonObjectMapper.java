@@ -24,6 +24,12 @@ import tools.jackson.databind.json.JsonMapper;
 import org.springframework.integration.mapping.support.JsonHeaders;
 import org.springframework.util.Assert;
 
+import org.springframework.integration.handler.DelayHandler;
+import org.springframework.integration.history.MessageHistory;
+import org.springframework.integration.store.MessageGroupMetadata;
+import org.springframework.integration.store.MessageHolder;
+import org.springframework.integration.store.MessageMetadata;
+
 /**
  * Jackson 3 JSON-processor (@link https://github.com/FasterXML)
  * {@linkplain JsonObjectMapper} implementation.

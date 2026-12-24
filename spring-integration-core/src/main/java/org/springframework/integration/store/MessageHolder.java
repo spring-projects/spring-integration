@@ -9,7 +9,7 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.util.UUID;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
+
 
 import org.springframework.messaging.Message;
 import org.springframework.util.Assert;
@@ -31,7 +31,7 @@ public class MessageHolder implements Serializable {
 
 	private final MessageMetadata messageMetadata;
 
-	@JsonCreator
+
 	public MessageHolder(Message<?> message) {
 		Assert.notNull(message, "'message' must not be null.");
 		this.message = message;

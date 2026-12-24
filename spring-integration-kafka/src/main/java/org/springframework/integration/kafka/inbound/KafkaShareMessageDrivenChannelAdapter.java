@@ -21,7 +21,6 @@ import org.springframework.integration.endpoint.MessageProducerSupport;
 import org.springframework.integration.kafka.support.RawRecordHeaderErrorMessageStrategy;
 import org.springframework.integration.support.ErrorMessageUtils;
 import org.springframework.integration.support.MessageBuilder;
-import org.springframework.integration.support.json.JacksonMessagingUtils;
 import org.springframework.kafka.listener.AbstractShareKafkaMessageListenerContainer;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.MessageListener;
@@ -38,6 +37,8 @@ import org.springframework.kafka.support.converter.MessagingMessageConverter;
 import org.springframework.kafka.support.converter.RecordMessageConverter;
 import org.springframework.messaging.Message;
 import org.springframework.util.Assert;
+
+import org.springframework.integration.support.json.JsonObjectMapperProvider;
 
 /**
  * Message-driven channel adapter for Kafka share groups (KIP-932 queues), backed by a
@@ -120,14 +121,14 @@ public class KafkaShareMessageDrivenChannelAdapter<K, V> extends MessageProducer
 		if (JacksonPresent.isJackson3Present()) {
 			JsonKafkaHeaderMapper headerMapper = new JsonKafkaHeaderMapper();
 			headerMapper.addTrustedPackages(
-					JacksonMessagingUtils.DEFAULT_TRUSTED_PACKAGES
+					JsonObjectMapperProvider.DEFAULT_TRUSTED_PACKAGES
 							.toArray(new String[0]));
 			messageConverter.setHeaderMapper(headerMapper);
 		}
 		else if (JacksonPresent.isJackson2Present()) {
 			var headerMapper = new org.springframework.kafka.support.DefaultKafkaHeaderMapper();
 			headerMapper.addTrustedPackages(
-					org.springframework.integration.support.json.JacksonJsonUtils.DEFAULT_TRUSTED_PACKAGES
+					org.springframework.integration.support.json.JsonObjectMapperProvider.DEFAULT_TRUSTED_PACKAGES
 							.toArray(new String[0]));
 			messageConverter.setHeaderMapper(headerMapper);
 		}

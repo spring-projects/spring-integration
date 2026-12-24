@@ -6,6 +6,8 @@
         testImplementation 'tools.jackson.core:jackson-databind'
 
         testRuntimeOnly libs.com.esotericsoftware.kryo
+        testImplementation project(':spring-integration-json')
+        testImplementation libs.com.jayway.jsonpath
     }
 
     tasks.withType(JavaForkOptions) {

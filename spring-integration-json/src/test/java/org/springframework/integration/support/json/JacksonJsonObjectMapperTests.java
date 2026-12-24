@@ -57,8 +57,10 @@ class JacksonJsonObjectMapperTests {
 	@Test
 	void compareAutoDiscoveryVsManualModules() {
 		KotlinModule kotlinModule = new KotlinModule.Builder().build();
+		IntegrationJsonModule integrationJsonModule = new IntegrationJsonModule();
+
 		JsonMapper manualMapper = JsonMapper.builder()
-				.addModules(kotlinModule)
+				.addModules(kotlinModule, integrationJsonModule)
 				.build();
 
 		Set<String> autoModuleNames = getModuleNames(mapper.getObjectMapper().registeredModules().stream());

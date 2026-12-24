@@ -11,6 +11,9 @@ dependencies {
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'org.testcontainers:testcontainers-oracle-xe'
 	testImplementation 'tools.jackson.core:jackson-databind'
+    testImplementation project(':spring-integration-json')
+    testImplementation libs.com.jayway.jsonpath
+
 
 	testRuntimeOnly libs.com.oracle.ojdbc11
 	testRuntimeOnly libs.com.mysql.connector
