@@ -7,7 +7,9 @@ package org.springframework.integration.jmx.inbound;
 
 import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +32,7 @@ import org.springframework.util.Assert;
 /**
  * @author Stuart Williams
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 3.0
  *
@@ -82,7 +85,8 @@ public class DefaultMBeanObjectConverter implements MBeanObjectConverter {
 
 					// try to unwrap the exception somewhat; not sure this is ideal
 					Throwable t = e;
-					while (t.getCause() != null) {
+					Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+					while (t.getCause() != null && visited.add(t)) {
 						t = t.getCause();
 					}
 					value = String.format("%s[%s]", t.getClass().getName(), t.getMessage());
