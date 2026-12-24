@@ -887,7 +887,8 @@ public class MethodInvokingMessageProcessorTests implements TestApplicationConte
 			processor.processMessage(new GenericMessage<>("foo"));
 		}
 		catch (Exception e) {
-			assertThat(e.getCause()).isInstanceOf(IllegalArgumentException.class);
+			assertThat(e.getCause()).isInstanceOf(IllegalStateException.class);
+			assertThat(e.getCause().getCause()).isInstanceOf(IllegalArgumentException.class);
 			assertThat(e.getCause().getStackTrace()[0].getClassName()).isEqualTo(A.class.getName());
 		}
 
