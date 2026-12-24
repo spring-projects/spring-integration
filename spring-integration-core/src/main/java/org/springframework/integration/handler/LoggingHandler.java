@@ -8,6 +8,7 @@ package org.springframework.integration.handler;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -32,6 +33,7 @@ import org.springframework.util.StringUtils;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Andriy Kryvtsun
+ * @author DaZuiZui
  *
  * @since 1.0.1
  */
@@ -70,7 +72,7 @@ public class LoggingHandler extends AbstractMessageHandler {
 	private static Level convertLevel(String level) {
 		Assert.hasText(level, "'level' cannot be empty");
 		try {
-			return Level.valueOf(level.toUpperCase());
+			return Level.valueOf(level.toUpperCase(Locale.ROOT));
 		}
 		catch (@SuppressWarnings("unused") IllegalArgumentException e) {
 			throw new IllegalArgumentException("Invalid log level '" + level
