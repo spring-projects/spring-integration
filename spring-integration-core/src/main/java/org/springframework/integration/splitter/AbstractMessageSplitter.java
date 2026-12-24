@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import com.fasterxml.jackson.core.TreeNode;
+
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
@@ -27,12 +27,17 @@ import org.springframework.integration.handler.AbstractReplyProducingMessageHand
 import org.springframework.integration.handler.DiscardingMessageHandler;
 import org.springframework.integration.history.MessageHistory;
 import org.springframework.integration.support.AbstractIntegrationMessageBuilder;
-import org.springframework.integration.support.json.JacksonPresent;
+
 import org.springframework.integration.util.FunctionIterator;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.util.Assert;
 import org.springframework.util.ObjectUtils;
+
+import java.util.List;
+
+import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.springframework.util.ClassUtils;
 
 /**
  * Base class for Message-splitting handlers.
@@ -48,6 +53,12 @@ import org.springframework.util.ObjectUtils;
  */
 public abstract class AbstractMessageSplitter extends AbstractReplyProducingMessageHandler
 		implements DiscardingMessageHandler {
+
+	private static final List<IterableSizeProvider> ITERABLE_SIZE_PROVIDERS =
+			SpringFactoriesLoader.loadFactories(IterableSizeProvider.class, ClassUtils.getDefaultClassLoader())
+					.stream()
+					.filter(IterableSizeProvider::isAvailable)
+					.toList();
 
 	private boolean applySequence = true;
 
@@ -239,15 +250,12 @@ public abstract class AbstractMessageSplitter extends AbstractReplyProducingMess
 		if (iterable instanceof Collection<?> collection) {
 			return collection.size();
 		}
-		else if (JacksonPresent.isJackson3Present() && JacksonTreeNodeHelper.isNode(iterable)) {
-			return JacksonTreeNodeHelper.nodeSize(iterable);
-		}
-		else if (JacksonPresent.isJackson2Present() && JacksonNodeHelper.isNode(iterable)) {
-			return JacksonNodeHelper.nodeSize(iterable);
-		}
-		else {
-			return 0;
-		}
+
+		return ITERABLE_SIZE_PROVIDERS.stream()
+				.filter(provider -> provider.supports(iterable))
+				.findFirst()
+				.map(provider -> provider.size(iterable))
+				.orElse(0);
 	}
 
 	/**
@@ -341,29 +349,8 @@ public abstract class AbstractMessageSplitter extends AbstractReplyProducingMess
 	 */
 	protected abstract @Nullable Object splitMessage(Message<?> message);
 
-	@Deprecated(since = "7.0", forRemoval = true)
-	private static final class JacksonNodeHelper {
 
-		private static boolean isNode(Object object) {
-			return object instanceof TreeNode;
-		}
 
-		private static int nodeSize(Object node) {
-			return ((TreeNode) node).size();
-		}
 
-	}
-
-	private static final class JacksonTreeNodeHelper {
-
-		private static boolean isNode(Object object) {
-			return object instanceof tools.jackson.core.TreeNode;
-		}
-
-		private static int nodeSize(Object node) {
-			return ((tools.jackson.core.TreeNode) node).size();
-		}
-
-	}
 
 }
