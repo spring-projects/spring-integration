@@ -9,6 +9,7 @@ import java.util.Date;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.DefaultLocale;
 import org.w3c.dom.DOMException;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
@@ -32,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 /**
  * @author Artem Bilan
  * @author Gary Russell
+ * @author Yingzi Zhang
  *
  * @since 3.0
  */
@@ -135,6 +137,16 @@ public class XPathTests {
 				.isThrownBy(() -> XPathUtils.evaluate(XML, "/parent/child", "foo"))
 				.withMessage("'resultArg[0]' can be an instance of 'NodeMapper<?>' or " +
 						"one of supported String constants: [string, boolean, number, node, node_list, document_list]");
+	}
+
+	@Test
+	@DefaultLocale("tr-TR")
+	public void lowercaseResultTypesWithTurkishDefaultLocale() {
+		Object result = XPathUtils.evaluate(XML, "/parent/child/@name", "string");
+		assertThat(result).isEqualTo("test");
+
+		result = XPathUtils.evaluate(XML, "/parent/child", "node_list");
+		assertThat((List<?>) result).hasSize(1);
 	}
 
 	@Test

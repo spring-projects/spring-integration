@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -113,6 +114,7 @@ import org.springframework.util.StringUtils;
  * @author Trung Pham
  * @author Christian Tzolov
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -550,7 +552,7 @@ public class MessagingMethodInvokerHelper extends AbstractExpressionEvaluator im
 			String compilerMode = resolveExpression(candidate.useSpelInvoker.compilerMode());
 			parser = !StringUtils.hasText(compilerMode)
 					? EXPRESSION_PARSER_DEFAULT
-					: SPEL_COMPILERS.get(SpelCompilerMode.valueOf(compilerMode.toUpperCase()));
+					: SPEL_COMPILERS.get(SpelCompilerMode.valueOf(compilerMode.toUpperCase(Locale.ROOT)));
 		}
 		Assert.state(parser != null, "'parser' must not be null");
 		candidate.expression = parser.parseExpression(candidate.expressionString);
