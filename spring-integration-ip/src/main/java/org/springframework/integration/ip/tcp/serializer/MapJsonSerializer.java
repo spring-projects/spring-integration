@@ -30,9 +30,16 @@ import org.springframework.util.Assert;
  * apply structure to the stream. By default, this is a
  * simple {@link ByteArrayLfSerializer}, which inserts/expects
  * LF (0x0a) between messages.
+ * <p>
+ * The deserialized {@link Map} is produced from data sent by the remote peer and
+ * must be treated as untrusted. When it is converted to a message with a
+ * {@link org.springframework.integration.support.converter.MapMessageConverter},
+ * keep that converter's header filtering enabled (the default) and list only the
+ * expected headers in its {@code headerNames}.
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  * @since 3.0
  *
  */

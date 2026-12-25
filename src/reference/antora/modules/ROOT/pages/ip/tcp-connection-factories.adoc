@@ -155,6 +155,8 @@ WARNING: This deserializer should only be used when the peer is trusted; it is s
 
 The `MapJsonSerializer` uses a Jackson `ObjectMapper` to convert between a `Map` and JSON.
 You can use this serializer in conjunction with a `MessageConvertingTcpMessageMapper` and a `MapMessageConverter` to transfer selected headers and the payload in JSON.
+By default, the `MapMessageConverter` maps only the headers listed in its `headerNames` from the received JSON into the message.
+See xref:ip/correlation.adoc#ip-headers[Transferring Headers] for more information.
 
 NOTE: The Jackson `ObjectMapper` cannot demarcate messages in the stream.
 Therefore, the `MapJsonSerializer` needs to delegate to another serializer or deserializer to handle message demarcation.

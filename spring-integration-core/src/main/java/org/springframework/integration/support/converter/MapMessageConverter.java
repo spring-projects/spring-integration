@@ -25,9 +25,23 @@ import org.springframework.util.ObjectUtils;
 
 /**
  * Converts to/from a Map with 2 keys ('headers' and 'payload').
+ * <p>
+ * By default, {@link #toMessage(Object, MessageHeaders)} only maps the entries of the
+ * {@code headers} map whose names are listed in {@link #setHeaderNames(String...)}.
+ * The map typically comes from a remote peer (for example, via a
+ * {@code MapJsonSerializer} on a TCP connection), so its headers must not be trusted
+ * blindly: framework headers such as {@code replyChannel}, {@code errorChannel} or
+ * {@code json__TypeId__} could otherwise be injected into the message.
+ * Set {@link #setFilterHeadersInToMessage(boolean)} to {@code false} to map all headers,
+ * but only when the peer is trusted.
+ * <p>
+ * The {@link MessageHeaders} supplied to {@link #toMessage(Object, MessageHeaders)}
+ * (for example, the connection headers populated by a TCP message mapper) always take
+ * precedence over the headers from the map.
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  * @since 3.0
  *
@@ -36,7 +50,7 @@ public class MapMessageConverter implements MessageConverter, BeanFactoryAware {
 
 	private String[] headerNames = {};
 
-	private boolean filterHeadersInToMessage;
+	private boolean filterHeadersInToMessage = true;
 
 	private @Nullable BeanFactory beanFactory;
 
@@ -61,8 +75,8 @@ public class MapMessageConverter implements MessageConverter, BeanFactoryAware {
 
 	/**
 	 * Headers to be converted in {@link #fromMessage(Message, Class)}.
-	 * {@link #toMessage(Object, MessageHeaders)} will populate all headers found in
-	 * the map, unless {@link #filterHeadersInToMessage} is true.
+	 * {@link #toMessage(Object, MessageHeaders)} will only populate these headers from
+	 * the map, unless {@link #setFilterHeadersInToMessage(boolean)} is set to {@code false}.
 	 *
 	 * @param headerNames The header names.
 	 */
@@ -76,11 +90,13 @@ public class MapMessageConverter implements MessageConverter, BeanFactoryAware {
 	}
 
 	/**
-	 * By default, all headers on Map passed to {@link #toMessage(Object, MessageHeaders)}
-	 * will be mapped. Set this property
-	 * to 'true' if you wish to limit the inbound headers to those
-	 * in the {@link #headerNames}.
-	 * @param filterHeadersInToMessage true if the headers should be filtered.
+	 * By default, only the headers listed in {@link #setHeaderNames(String...)} are mapped
+	 * from the Map passed to {@link #toMessage(Object, MessageHeaders)}.
+	 * Set this property to {@code false} to map all the headers found in the Map.
+	 * Only do so when the source of the Map (e.g. a remote peer) is trusted,
+	 * since framework headers such as {@code replyChannel} or {@code errorChannel}
+	 * could otherwise be injected.
+	 * @param filterHeadersInToMessage {@code false} to map all headers from the Map; defaults to {@code true}.
 	 */
 	public void setFilterHeadersInToMessage(boolean filterHeadersInToMessage) {
 		this.filterHeadersInToMessage = filterHeadersInToMessage;
@@ -98,12 +114,22 @@ public class MapMessageConverter implements MessageConverter, BeanFactoryAware {
 		Map<String, ?> headers = (Map<String, ?>) map.get("headers");
 		if (headers != null) {
 			if (this.filterHeadersInToMessage) {
-				headers.keySet().retainAll(Arrays.asList(this.headerNames));
+				Map<String, Object> allowedHeaders = new HashMap<>(this.headerNames.length);
+				for (String headerName : this.headerNames) {
+					Object headerValue = headers.get(headerName);
+					if (headerValue != null) {
+						allowedHeaders.put(headerName, headerValue);
+					}
+				}
+				// Use copyHeaders(), not setHeader(), which throws for read-only headers such as 'id' and 'timestamp'
+				messageBuilder.copyHeaders(allowedHeaders);
 			}
-			messageBuilder.copyHeaders(headers);
+			else {
+				messageBuilder.copyHeaders(headers);
+			}
 		}
 		return messageBuilder
-				.copyHeadersIfAbsent(messageHeaders)
+				.copyHeaders(messageHeaders)
 				.build();
 	}
 
