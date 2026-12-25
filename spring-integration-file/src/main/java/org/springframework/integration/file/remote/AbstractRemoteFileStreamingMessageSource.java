@@ -5,6 +5,7 @@
 
 package org.springframework.integration.file.remote;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -45,6 +46,7 @@ import org.springframework.util.ObjectUtils;
  * @author Artem Bilan
  * @author Lukas Gemela
  * @author Trung Pham
+ * @author DaZuiZui
  *
  * @since 4.3
  *
@@ -234,22 +236,7 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 
 	private Object remoteFileToMessage(AbstractFileInfo<F> file) {
 		try {
-			String remotePath = remotePath(file);
-			Session<?> session = this.remoteFileTemplate.getSession();
-			try {
-				return getMessageBuilderFactory()
-						.withPayload(session.readRaw(remotePath))
-						.setHeader(IntegrationMessageHeaderAccessor.CLOSEABLE_RESOURCE, session)
-						.setHeader(FileHeaders.REMOTE_DIRECTORY, file.getRemoteDirectory())
-						.setHeader(FileHeaders.REMOTE_FILE, file.getFilename())
-						.setHeader(FileHeaders.REMOTE_HOST_PORT, session.getHostPort())
-						.setHeader(FileHeaders.REMOTE_FILE_INFO,
-								this.fileInfoJson ? file.toJson() : file);
-			}
-			catch (IOException e) {
-				session.close();
-				throw new UncheckedIOException("IOException when retrieving " + remotePath, e);
-			}
+			return readRemoteFile(file, remotePath(file));
 		}
 		catch (RuntimeException ex) {
 			if (this.strictOrder) {
@@ -264,6 +251,44 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 				resetFilterIfNecessary(file);
 			}
 			throw ex;
+		}
+	}
+
+	private Object readRemoteFile(AbstractFileInfo<F> file, String remotePath) {
+		Session<?> session = this.remoteFileTemplate.getSession();
+		InputStream stream = null;
+		try {
+			stream = session.readRaw(remotePath);
+			return getMessageBuilderFactory()
+					.withPayload(stream)
+					.setHeader(IntegrationMessageHeaderAccessor.CLOSEABLE_RESOURCE, session)
+					.setHeader(FileHeaders.REMOTE_DIRECTORY, file.getRemoteDirectory())
+					.setHeader(FileHeaders.REMOTE_FILE, file.getFilename())
+					.setHeader(FileHeaders.REMOTE_HOST_PORT, session.getHostPort())
+					.setHeader(FileHeaders.REMOTE_FILE_INFO, this.fileInfoJson ? file.toJson() : file);
+		}
+		catch (IOException ex) {
+			closeAfterFailure(session, ex);
+			throw new UncheckedIOException("IOException when retrieving " + remotePath, ex);
+		}
+		catch (RuntimeException ex) {
+			// The consumer only takes ownership once the stream and headers are ready.
+			if (stream != null) {
+				closeAfterFailure(stream, ex);
+			}
+			closeAfterFailure(session, ex);
+			throw ex;
+		}
+	}
+
+	private static void closeAfterFailure(Closeable resource, Exception failure) {
+		try {
+			resource.close();
+		}
+		catch (IOException | RuntimeException ex) {
+			if (ex != failure) {
+				failure.addSuppressed(ex);
+			}
 		}
 	}
 

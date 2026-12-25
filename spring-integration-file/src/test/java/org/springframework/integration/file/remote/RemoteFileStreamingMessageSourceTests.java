@@ -6,6 +6,7 @@
 package org.springframework.integration.file.remote;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Collection;
 import java.util.Comparator;
@@ -13,23 +14,30 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.expression.spel.support.MapAccessor;
 import org.springframework.expression.spel.support.StandardEvaluationContext;
+import org.springframework.integration.StaticMessageHeaderAccessor;
 import org.springframework.integration.file.filters.FileListFilter;
 import org.springframework.integration.file.remote.session.CachingSessionFactory;
 import org.springframework.integration.file.remote.session.Session;
 import org.springframework.integration.file.remote.session.SessionFactory;
 import org.springframework.integration.test.support.TestApplicationContextAware;
+import org.springframework.messaging.Message;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,6 +45,7 @@ import static org.mockito.Mockito.when;
 /**
  * @author Lukas Gemela
  * @author Artem Bilan
+ * @author DaZuiZui
  *
  * @since 5.2.2
  *
@@ -119,6 +128,57 @@ public class RemoteFileStreamingMessageSourceTests implements TestApplicationCon
 				.isThrownBy(() -> testRemoteFileStreamingMessageSource.doReceive(anyInt()));
 
 		assertThat(cachingSessionFactory.getSession()).isNotNull();
+	}
+
+	@Test
+	void uncheckedReadFailureReturnsSessionToSingleEntryCache() throws IOException {
+		Session<String> session = mock();
+		when(session.isOpen()).thenReturn(true);
+		when(session.list("inbox")).thenReturn(new String[] {"invoice.csv"});
+		IllegalStateException failure = new IllegalStateException("Read failed");
+		InputStream stream = mock();
+		when(session.readRaw("inbox/invoice.csv")).thenThrow(failure).thenReturn(stream);
+		CachingSessionFactory<String> cache = new CachingSessionFactory<>(() -> session, 1);
+		cache.setSessionWaitTimeout(0);
+		TestRemoteFileStreamingMessageSource source = streamingSource(new RemoteFileTemplate<>(cache));
+
+		assertThatThrownBy(source::receive).isSameAs(failure);
+		Message<InputStream> retry = source.receive();
+		assertThat(retry).isNotNull();
+		assertThat(retry.getPayload()).isSameAs(stream);
+		verify(stream, never()).close();
+		stream.close();
+		StaticMessageHeaderAccessor.getCloseableResource(retry).close();
+		cache.destroy();
+	}
+
+	@Test
+	void closesStreamBeforeSessionWhenHeaderLookupFails() throws IOException {
+		RemoteFileTemplate<String> template = mock();
+		when(template.list("inbox")).thenReturn(new String[] {"invoice.csv"});
+		Session<String> session = mock();
+		when(template.getSession()).thenReturn(session);
+		InputStream stream = mock();
+		when(session.readRaw("inbox/invoice.csv")).thenReturn(stream);
+		IllegalStateException failure = new IllegalStateException("Host lookup failed");
+		when(session.getHostPort()).thenThrow(failure);
+		IOException closeFailure = new IOException("Stream close failed");
+		doThrow(closeFailure).when(stream).close();
+		TestRemoteFileStreamingMessageSource source = streamingSource(template);
+
+		assertThatThrownBy(source::receive).isSameAs(failure);
+		InOrder order = inOrder(stream, session);
+		order.verify(stream).close();
+		order.verify(session).close();
+		assertThat(failure.getSuppressed()).containsExactly(closeFailure);
+	}
+
+	private TestRemoteFileStreamingMessageSource streamingSource(RemoteFileTemplate<String> template) {
+		TestRemoteFileStreamingMessageSource source = new TestRemoteFileStreamingMessageSource(template, null);
+		source.setRemoteDirectory("inbox");
+		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		source.start();
+		return source;
 	}
 
 	private static BeanFactory createTestEvaluationContext() {
