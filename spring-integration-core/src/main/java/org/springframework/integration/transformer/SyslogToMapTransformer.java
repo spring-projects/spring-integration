@@ -6,11 +6,19 @@
 package org.springframework.integration.transformer;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.Date;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.Month;
+import java.time.MonthDay;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Calendar;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.ResolverStyle;
+import java.time.temporal.TemporalAccessor;
+import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,6 +35,7 @@ import org.springframework.util.StringUtils;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Karol Dowbecki
+ * @author Noé Guenego
  *
  * @since 2.2
  *
@@ -47,7 +56,15 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 
 	public static final String UNDECODED = "UNDECODED";
 
-	private final DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd HH:mm:ss");
+	/**
+	 * The month is always in English, and a single-digit day is padded with a space, according to RFC 3164.
+	 */
+	private final DateTimeFormatter dateTimeFormatter =
+			new DateTimeFormatterBuilder()
+					.parseCaseInsensitive()
+					.appendPattern("MMM ppd HH:mm:ss")
+					.toFormatter(Locale.ENGLISH)
+					.withResolverStyle(ResolverStyle.STRICT);
 
 	private final Pattern pattern = Pattern.compile("<([^>]+)>(.{15}) ([^ ]+) ([a-zA-Z0-9]{0,32})(.*)", Pattern.DOTALL);
 
@@ -112,26 +129,9 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 
 	private void parseTimestampToMap(String timestamp, Map<String, Object> map) {
 		try {
-			LocalDate localDate = this.dateTimeFormatter.parse(timestamp, LocalDate::from);
-			Calendar calendar = Calendar.getInstance();
-			int year = calendar.get(Calendar.YEAR);
-			int month = calendar.get(Calendar.MONTH);
-			calendar.setTime(Date.valueOf(localDate));
-			/*
-			 * syslog date doesn't include a year, so we
-			 * need to insert the current year - adjusted
-			 * if necessary when close to midnight on Dec 31.
-			 */
-			if (month == Calendar.DECEMBER && calendar.get(Calendar.MONTH) == Calendar.JANUARY) {
-				calendar.set(Calendar.YEAR, year + 1);
-			}
-			else if (month == Calendar.JANUARY && calendar.get(Calendar.MONTH) == Calendar.FEBRUARY) {
-				calendar.set(Calendar.YEAR, year - 1);
-			}
-			else {
-				calendar.set(Calendar.YEAR, year);
-			}
-			map.put(TIMESTAMP, calendar.getTime());
+			ZoneId zone = ZoneId.systemDefault();
+			LocalDateTime dateTime = parseTimestamp(timestamp, LocalDate.now(zone));
+			map.put(TIMESTAMP, Date.from(dateTime.atZone(zone).toInstant()));
 		}
 		catch (@SuppressWarnings("unused") Exception e) {
 			/*
@@ -140,6 +140,25 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 			 */
 			map.put(TIMESTAMP, timestamp);
 		}
+	}
+
+	LocalDateTime parseTimestamp(String timestamp, LocalDate today) {
+		TemporalAccessor parsed = this.dateTimeFormatter.parse(timestamp);
+		MonthDay monthDay = MonthDay.from(parsed);
+		/*
+		 * syslog date doesn't include a year, so we
+		 * need to insert the current year - adjusted
+		 * if necessary when close to midnight on Dec 31.
+		 */
+		int year = today.getYear();
+		if (today.getMonth() == Month.DECEMBER && monthDay.getMonth() == Month.JANUARY) {
+			year++;
+		}
+		else if (today.getMonth() == Month.JANUARY && monthDay.getMonth() == Month.DECEMBER) {
+			year--;
+		}
+		return LocalDate.of(year, monthDay.getMonth(), monthDay.getDayOfMonth())
+				.atTime(LocalTime.from(parsed));
 	}
 
 }

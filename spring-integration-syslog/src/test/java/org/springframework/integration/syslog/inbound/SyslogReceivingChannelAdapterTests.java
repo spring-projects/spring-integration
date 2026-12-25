@@ -10,6 +10,7 @@ import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -53,6 +54,7 @@ import static org.mockito.Mockito.when;
  * @author David Liu
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Noé Guenego
  *
  * @since 3.0
  *
@@ -83,6 +85,7 @@ public class SyslogReceivingChannelAdapterTests {
 		Message<?> message = outputChannel.receive(10000);
 		assertThat(message).isNotNull();
 		assertThat(message.getHeaders().get("syslog_HOST")).isEqualTo("WEBERN");
+		assertThat(message.getHeaders().get("syslog_TIMESTAMP")).isInstanceOf(Date.class);
 		assertThat(message.getHeaders().get(IpHeaders.IP_ADDRESS)).isNotNull();
 		adapter.stop();
 	}
