@@ -8,6 +8,7 @@ package org.springframework.integration.xml.xpath;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -32,6 +33,7 @@ import org.springframework.xml.xpath.XPathExpressionFactory;
  * @author Artem Bilan
  * @author Gary Russell
  * @author Ngoc Nhan
+ * @author Yingzi Zhang
  *
  * @since 3.0
  */
@@ -115,7 +117,8 @@ public final class XPathUtils {
 				}
 			}
 			else {
-				XPathEvaluationType evaluationType = XPathEvaluationType.valueOf(resType.toUpperCase() + "_RESULT");
+				XPathEvaluationType evaluationType =
+						XPathEvaluationType.valueOf(resType.toUpperCase(Locale.ROOT) + "_RESULT");
 				return (T) evaluationType.evaluateXPath(expression, node);
 			}
 		}

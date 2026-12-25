@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -69,6 +70,7 @@ import org.springframework.util.StringUtils;
  * @author Mauro Molinari
  * @author Jooyoung Pyoung
  * @author Jiwoo Lee
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -1395,7 +1397,7 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 			}
 			else if (evaluationResult instanceof String modeAsString) {
 				try {
-					return FileExistsMode.valueOf(modeAsString.toUpperCase());
+					return FileExistsMode.valueOf(modeAsString.toUpperCase(Locale.ROOT));
 				}
 				catch (IllegalArgumentException ex) {
 					throw new MessagingException(message,

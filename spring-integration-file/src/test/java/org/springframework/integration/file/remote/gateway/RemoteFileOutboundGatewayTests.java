@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junitpioneer.jupiter.DefaultLocale;
 import org.mockito.ArgumentCaptor;
 
 import org.springframework.expression.common.LiteralExpression;
@@ -62,6 +63,7 @@ import static org.mockito.Mockito.when;
  * @author Liu Jiong
  * @author Artem Bilan
  * @author Jooyoung Pyoung
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -690,6 +692,39 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 		assertContents("testfile", outFile);
 
 		outFile.delete();
+	}
+
+	@Test
+	@DefaultLocale("tr-TR")
+	@SuppressWarnings("unchecked")
+	public void lowercaseFileExistsModeWithTurkishDefaultLocale(@TempDir File localDirectory) throws Exception {
+		SessionFactory sessionFactory = mock(SessionFactory.class);
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "get", "payload");
+		gw.setFileExistsModeExpressionString("headers[\"file.exists.mode\"]");
+		gw.setLocalDirectory(localDirectory);
+		gw.afterPropertiesSet();
+		File outFile = new File(localDirectory, "f1").getCanonicalFile();
+		Files.writeString(outFile.toPath(), "local");
+		when(sessionFactory.getSession()).thenReturn(new TestSession() {
+
+			@Override
+			public TestLsEntry[] list(String path) {
+				return new TestLsEntry[] {
+						new TestLsEntry("f1", 1234, false, false, 12345, "-rw-r--r--")
+				};
+			}
+
+			@Override
+			public void read(String source, OutputStream outputStream) throws IOException {
+				outputStream.write("remote".getBytes());
+			}
+
+		});
+
+		MessageBuilder<File> out = (MessageBuilder<File>) gw.handleRequestMessage(
+				new GenericMessage<>("f1", Map.of("file.exists.mode", "ignore")));
+		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertContents("local", outFile);
 	}
 
 	private void assertContents(String expected, File outFile) throws Exception {
