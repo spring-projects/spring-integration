@@ -20,6 +20,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Xavier Padro
  * @author Artem Bilan
+ * @author Zain Qureshi
  *
  * @since 5.0
  */
@@ -35,6 +36,7 @@ public class MongoDbOutboundGatewayParser extends AbstractConsumerEndpointParser
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "reply-timeout", "sendTimeout");
 
 		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(builder, element, "reply-channel", "outputChannel");
+		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "requires-reply");
 		String collectionCallback = element.getAttribute("collection-callback");
 
 		if (StringUtils.hasText(collectionCallback)) {
