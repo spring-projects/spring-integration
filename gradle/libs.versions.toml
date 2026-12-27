@@ -70,7 +70,7 @@ testcontainersVersion = "2.0.5"
 tomcatVersion = "11.0.30"
 xmlUnitVersion = "2.14.1"
 xstreamVersion = "1.4.21"
-ztZipVersion = "1.18.3"
+ztZipVersion = "1.18.4"
 
 [libraries]
 apache-sshd-sftp = { module = "org.apache.sshd:sshd-sftp", version.ref = "apacheSshdVersion" }
