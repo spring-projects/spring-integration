@@ -35,6 +35,7 @@ import org.springframework.messaging.Message;
  * @author Artem Bilan
  * @author Gary Russell
  * @author Jooyoung Pyoung
+ * @author Glenn Renfro
  *
  * @since 5.0
  */
@@ -134,6 +135,20 @@ public abstract class RemoteFileOutboundGatewaySpec<F, S extends RemoteFileOutbo
 	 */
 	public S autoCreateLocalDirectory(boolean autoCreateLocalDirectory) {
 		this.target.setAutoCreateLocalDirectory(autoCreateLocalDirectory);
+		return _this();
+	}
+
+	/**
+	 * Set the maximum number of directory levels below the requested directory
+	 * that recursive {@code ls} and {@code mget} operations traverse.
+	 * Defaults to {@link AbstractRemoteFileOutboundGateway#DEFAULT_MAX_RECURSION_DEPTH}.
+	 * @param maxRecursionDepth the maximum recursion depth; must be greater than 0.
+	 * @return the Spec.
+	 * @since 7.3
+	 * @see AbstractRemoteFileOutboundGateway#setMaxRecursionDepth(int)
+	 */
+	public S maxRecursionDepth(int maxRecursionDepth) {
+		this.target.setMaxRecursionDepth(maxRecursionDepth);
 		return _this();
 	}
 
