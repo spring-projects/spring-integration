@@ -10,9 +10,13 @@ import java.io.Serial;
 /**
  * An event emitted (when using aysnc) when the client indicates the message
  * was not delivered on publish operation.
+ * Since there is no publish result on failure, the {@link #getMqttPublishResult()}
+ * returns the HiveMQ publish object which has failed.
+ * This is the same instance as in the respective {@link MqttMessageSentEvent}.
  *
  * @author Artem Bilan
  * @author Jiandong Ma
+ * @author Kanaiya Thacker
  *
  * @since 7.2
  */

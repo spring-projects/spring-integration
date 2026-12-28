@@ -248,7 +248,7 @@ The new module publishes application events in `org.springframework.integration.
 * `Mqtt3MessageConversionFailedEvent` and `Mqtt5MessageConversionFailedEvent`: an MQTT v3 or v5 inbound adapter failed to convert a received publish to a message; contains the failure and the `Mqtt3Publish` or `Mqtt5Publish`.
 * `MqttMessageSentEvent`: an asynchronous publish was submitted; contains the Spring message and HiveMQ publish object.
 * `MqttMessageDeliveredEvent`: an asynchronous publish completed successfully; contains the HiveMQ publish result.
-* `MqttMessageNotDeliveredEvent`: an asynchronous publish failed; contains the failure and publish result, which may be absent.
+* `MqttMessageNotDeliveredEvent`: an asynchronous publish failed; contains the failure and the HiveMQ publish object, which is the same instance as in the `MqttMessageSentEvent`.
 
 Consume these events with an `ApplicationListener`, `@EventListener`, or an xref:event.adoc[Application Event inbound channel adapter].
 Completion callbacks can run before the sent event is published, so do not assume event ordering.
