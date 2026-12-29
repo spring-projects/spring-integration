@@ -27,6 +27,7 @@ import org.springframework.integration.codec.CodecMessageConverter;
 import org.springframework.integration.codec.kryo.MessageCodec;
 import org.springframework.integration.ip.IpHeaders;
 import org.springframework.integration.ip.tcp.serializer.MapJsonSerializer;
+import org.springframework.integration.mapping.support.JsonHeaders;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.support.converter.MapMessageConverter;
 import org.springframework.integration.support.json.EmbeddedHeadersJsonMessageMapper;
@@ -340,6 +341,7 @@ public class TcpMessageMapperTests {
 	public void testMapMessageConvertingInboundJson() throws Exception {
 		String json = "{\"headers\":{\"bar\":\"baz\"},\"payload\":\"foo\"}\n";
 		MapMessageConverter converter = new MapMessageConverter();
+		converter.setHeaderNames("bar");
 		MessageConvertingTcpMessageMapper mapper = new MessageConvertingTcpMessageMapper(converter);
 		MapJsonSerializer deserializer = new MapJsonSerializer();
 		Map<?, ?> map = deserializer.deserialize(new ByteArrayInputStream(json.getBytes("UTF-8")));
@@ -353,6 +355,49 @@ public class TcpMessageMapperTests {
 		assertThat(message.getHeaders().get(IpHeaders.IP_ADDRESS)).isEqualTo("1.1.1.1");
 		assertThat(message.getHeaders().get(IpHeaders.REMOTE_PORT)).isEqualTo(1234);
 		assertThat(message.getHeaders().get(IpHeaders.CONNECTION_ID)).isEqualTo("someId");
+	}
+
+	@Test
+	void testMapMessageConvertingInboundJsonDoesNotMapUnlistedHeaders() throws Exception {
+		String json = """
+				{"headers":{"expected":"expectedValue","replyChannel":"nullChannel",\
+				"errorChannel":"nullChannel","%s":"java.lang.Object"},"payload":"payload"}
+				""".formatted(JsonHeaders.TYPE_ID);
+		MapMessageConverter converter = new MapMessageConverter();
+		converter.setHeaderNames("expected");
+		MessageConvertingTcpMessageMapper mapper = new MessageConvertingTcpMessageMapper(converter);
+		MapJsonSerializer deserializer = new MapJsonSerializer();
+		Map<?, ?> map = deserializer.deserialize(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+
+		TcpConnection connection = createMockTcpConnection(map, "someHost", "1.1.1.1", 1234);
+		when(connection.getConnectionId()).thenReturn("someId");
+		Message<?> message = mapper.toMessage(connection);
+		assertThat(message.getPayload()).isEqualTo("payload");
+		assertThat(message.getHeaders())
+				.containsEntry("expected", "expectedValue")
+				.doesNotContainKeys(MessageHeaders.REPLY_CHANNEL, MessageHeaders.ERROR_CHANNEL, JsonHeaders.TYPE_ID);
+	}
+
+	@Test
+	void testMapMessageConvertingInboundJsonConnectionHeadersTakePrecedence() throws Exception {
+		String json = """
+				{"headers":{"ip_hostname":"spoofedHost","ip_address":"6.6.6.6","ip_tcp_remotePort":1,\
+				"ip_connectionId":"spoofedId"},"payload":"payload"}
+				""";
+		MapMessageConverter converter = new MapMessageConverter();
+		converter.setFilterHeadersInToMessage(false);
+		MessageConvertingTcpMessageMapper mapper = new MessageConvertingTcpMessageMapper(converter);
+		MapJsonSerializer deserializer = new MapJsonSerializer();
+		Map<?, ?> map = deserializer.deserialize(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+
+		TcpConnection connection = createMockTcpConnection(map, "someHost", "1.1.1.1", 1234);
+		when(connection.getConnectionId()).thenReturn("someId");
+		Message<?> message = mapper.toMessage(connection);
+		assertThat(message.getHeaders())
+				.containsEntry(IpHeaders.HOSTNAME, "someHost")
+				.containsEntry(IpHeaders.IP_ADDRESS, "1.1.1.1")
+				.containsEntry(IpHeaders.REMOTE_PORT, 1234)
+				.containsEntry(IpHeaders.CONNECTION_ID, "someId");
 	}
 
 	@Test
