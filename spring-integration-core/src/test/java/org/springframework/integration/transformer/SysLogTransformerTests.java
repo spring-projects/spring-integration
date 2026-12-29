@@ -5,10 +5,11 @@
 
 package org.springframework.integration.transformer;
 
-import java.time.DateTimeException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -19,8 +20,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junitpioneer.jupiter.DefaultLocale;
 
+import org.springframework.test.util.ReflectionTestUtils;
+
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * @author Gary Russell
@@ -146,13 +148,20 @@ public class SysLogTransformerTests {
 			"Feb 29 10:00:00, 2028-02-29, 2028-02-29T10:00:00"
 	})
 	void yearIsDerivedFromCurrentDate(String timestamp, LocalDate today, LocalDateTime expected) {
-		assertThat(this.sut.parseTimestamp(timestamp, today)).isEqualTo(expected);
+		assertThat(transformAt(timestamp, today)).isEqualTo(Date.from(expected.toInstant(ZoneOffset.UTC)));
 	}
 
 	@Test
 	void leapDayIsRejectedInNonLeapYear() {
-		assertThatExceptionOfType(DateTimeException.class)
-				.isThrownBy(() -> this.sut.parseTimestamp("Feb 29 10:00:00", LocalDate.of(2027, 3, 1)));
+		assertThat(transformAt("Feb 29 10:00:00", LocalDate.of(2027, 3, 1))).isEqualTo("Feb 29 10:00:00");
+	}
+
+	private static Object transformAt(String timestamp, LocalDate today) {
+		SyslogToMapTransformer transformer = new SyslogToMapTransformer();
+		ReflectionTestUtils.setField(transformer, "clock",
+				Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC));
+		return transformer.transformPayload("<158>" + timestamp + " WEBERN TESTING[70729]: TEST SYSLOG MESSAGE")
+				.get(SyslogToMapTransformer.TIMESTAMP);
 	}
 
 	private static void assertIterationOrder(String[] expectedFields, Object[] expectedValues,

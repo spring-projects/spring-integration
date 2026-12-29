@@ -6,12 +6,11 @@
 package org.springframework.integration.transformer;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.Month;
 import java.time.MonthDay;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.ResolverStyle;
@@ -59,12 +58,14 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 	/**
 	 * The month is always in English, and a single-digit day is padded with a space, according to RFC 3164.
 	 */
-	private final DateTimeFormatter dateTimeFormatter =
+	private static final DateTimeFormatter DATE_TIME_FORMATTER =
 			new DateTimeFormatterBuilder()
 					.parseCaseInsensitive()
 					.appendPattern("MMM ppd HH:mm:ss")
 					.toFormatter(Locale.ENGLISH)
 					.withResolverStyle(ResolverStyle.STRICT);
+
+	private Clock clock = Clock.systemDefaultZone();
 
 	private final Pattern pattern = Pattern.compile("<([^>]+)>(.{15}) ([^ ]+) ([a-zA-Z0-9]{0,32})(.*)", Pattern.DOTALL);
 
@@ -129,9 +130,7 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 
 	private void parseTimestampToMap(String timestamp, Map<String, Object> map) {
 		try {
-			ZoneId zone = ZoneId.systemDefault();
-			LocalDateTime dateTime = parseTimestamp(timestamp, LocalDate.now(zone));
-			map.put(TIMESTAMP, Date.from(dateTime.atZone(zone).toInstant()));
+			map.put(TIMESTAMP, parseTimestamp(timestamp));
 		}
 		catch (@SuppressWarnings("unused") Exception e) {
 			/*
@@ -142,9 +141,10 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 		}
 	}
 
-	LocalDateTime parseTimestamp(String timestamp, LocalDate today) {
-		TemporalAccessor parsed = this.dateTimeFormatter.parse(timestamp);
+	private Date parseTimestamp(String timestamp) {
+		TemporalAccessor parsed = DATE_TIME_FORMATTER.parse(timestamp);
 		MonthDay monthDay = MonthDay.from(parsed);
+		LocalDate today = LocalDate.now(this.clock);
 		/*
 		 * syslog date doesn't include a year, so we
 		 * need to insert the current year - adjusted
@@ -157,8 +157,10 @@ public class SyslogToMapTransformer extends AbstractPayloadTransformer<Object, M
 		else if (today.getMonth() == Month.JANUARY && monthDay.getMonth() == Month.DECEMBER) {
 			year--;
 		}
-		return LocalDate.of(year, monthDay.getMonth(), monthDay.getDayOfMonth())
-				.atTime(LocalTime.from(parsed));
+		return Date.from(LocalDate.of(year, monthDay.getMonth(), monthDay.getDayOfMonth())
+				.atTime(LocalTime.from(parsed))
+				.atZone(this.clock.getZone())
+				.toInstant());
 	}
 
 }
