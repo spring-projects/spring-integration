@@ -37,6 +37,7 @@ import org.springframework.util.Assert;
  *
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author WooSeung Kim
  *
  * @since 6.4
  *
@@ -283,7 +284,8 @@ public abstract class BaseMessageBuilder<T, B extends BaseMessageBuilder<T, B>>
 
 	/**
 	 * Return an original message instance if it is not modified and does not have read-only headers.
-	 * If payload is an instance of {@link Throwable}, then an {@link ErrorMessage} is built.
+	 * If payload is an instance of {@link Throwable}, then an {@link ErrorMessage} is built,
+	 * with the {@link ErrorMessage#getOriginalMessage() originalMessage} of the source {@link ErrorMessage}, if any.
 	 * Otherwise, a new instance of {@link GenericMessage} is produced.
 	 * This method can be overridden to provide any custom message implementations.
 	 * @return the message instance
@@ -299,6 +301,12 @@ public abstract class BaseMessageBuilder<T, B extends BaseMessageBuilder<T, B>>
 			return this.originalMessage;
 		}
 		if (this.payload instanceof Throwable throwable) {
+			if (this.originalMessage instanceof ErrorMessage errorMessage) {
+				Message<?> message = errorMessage.getOriginalMessage();
+				if (message != null) {
+					return (Message<T>) new ErrorMessage(throwable, this.headerAccessor.toMap(), message);
+				}
+			}
 			return (Message<T>) new ErrorMessage(throwable, this.headerAccessor.toMap());
 		}
 		return new GenericMessage<>(this.payload, this.headerAccessor.toMap());
