@@ -32,6 +32,7 @@ import org.springframework.util.Assert;
  * @author Sergey Bogatyrev
  * @author Artem Bilan
  * @author Christian Tzolov
+ * @author DaZuiZui
  *
  * @since 2.2
  *
@@ -91,10 +92,9 @@ public class SimplePool<T> implements Pool<T> {
 		this.lock.lock();
 		try {
 			int delta = poolSize - this.poolSize.get();
-			this.targetPoolSize.addAndGet(delta);
+			this.targetPoolSize.set(poolSize);
 			if (this.logger.isDebugEnabled()) {
-				this.logger.debug(String.format("Target pool size changed by %d, now %d", delta,
-						this.targetPoolSize.get()));
+				this.logger.debug("Target pool size set to " + poolSize);
 			}
 			if (delta > 0) {
 				this.poolSize.addAndGet(delta);
