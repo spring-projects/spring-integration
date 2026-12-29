@@ -15,11 +15,12 @@ import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.BoundValueOperations;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.JdkSerializationRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import org.springframework.integration.redis.support.AllowListJdkSerializationRedisSerializer;
 import org.springframework.integration.store.AbstractKeyValueMessageStore;
+import org.springframework.integration.support.converter.AllowListDeserializingConverter;
 import org.springframework.util.Assert;
 
 /**
@@ -32,6 +33,7 @@ import org.springframework.util.Assert;
  * @author Artem Bilan
  * @author Michal Domagala
  * @author Yordan Tsintsov
+ * @author Ievgen Bondarenko
  *
  * @since 2.1
  */
@@ -40,6 +42,9 @@ public class RedisMessageStore extends AbstractKeyValueMessageStore implements B
 	private static final String ID_MUST_NOT_BE_NULL = "'id' must not be null";
 
 	private final RedisTemplate<Object, Object> redisTemplate;
+
+	private AllowListJdkSerializationRedisSerializer defaultValueSerializer =
+			defaultValueSerializer(null, AllowListDeserializingConverter.DEFAULT_ALLOWED_PATTERNS);
 
 	private boolean valueSerializerSet;
 
@@ -70,14 +75,16 @@ public class RedisMessageStore extends AbstractKeyValueMessageStore implements B
 		this.redisTemplate = new RedisTemplate<>();
 		this.redisTemplate.setConnectionFactory(connectionFactory);
 		this.redisTemplate.setKeySerializer(new StringRedisSerializer());
-		this.redisTemplate.setValueSerializer(new JdkSerializationRedisSerializer());
+		this.redisTemplate.setValueSerializer(this.defaultValueSerializer);
 		this.redisTemplate.afterPropertiesSet();
 	}
 
 	@Override
 	public void setBeanClassLoader(ClassLoader classLoader) {
 		if (!this.valueSerializerSet) {
-			this.redisTemplate.setValueSerializer(new JdkSerializationRedisSerializer(classLoader));
+			this.defaultValueSerializer =
+					defaultValueSerializer(classLoader, this.defaultValueSerializer.getAllowedPatterns());
+			this.redisTemplate.setValueSerializer(this.defaultValueSerializer);
 		}
 	}
 
@@ -85,6 +92,33 @@ public class RedisMessageStore extends AbstractKeyValueMessageStore implements B
 		Assert.notNull(valueSerializer, "'valueSerializer' must not be null");
 		this.redisTemplate.setValueSerializer(valueSerializer);
 		this.valueSerializerSet = true;
+	}
+
+	/**
+	 * Set patterns for packages/classes that are allowed to be deserialized by the default
+	 * {@link AllowListJdkSerializationRedisSerializer}, replacing all the existing ones, including the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}.
+	 * Use {@link #addAllowedPatterns(String...)} to keep the defaults.
+	 * Ignored if a custom {@link #setValueSerializer(RedisSerializer)} is provided.
+	 * @param patterns the patterns.
+	 * @since 7.2.2
+	 */
+	public void setAllowedPatterns(String... patterns) {
+		this.defaultValueSerializer.setAllowedPatterns(patterns);
+	}
+
+	/**
+	 * Add patterns for packages/classes that are allowed to be deserialized by the default
+	 * {@link AllowListJdkSerializationRedisSerializer}, in addition to the existing ones (by default the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}).
+	 * A class can be fully qualified, or a wildcard '*' is allowed at the beginning or end of the
+	 * class name. Examples: {@code com.example.*}, {@code *.MyClass}.
+	 * Ignored if a custom {@link #setValueSerializer(RedisSerializer)} is provided.
+	 * @param patterns the patterns.
+	 * @since 7.2.2
+	 */
+	public void addAllowedPatterns(String... patterns) {
+		this.defaultValueSerializer.addAllowedPatterns(patterns);
 	}
 
 	/**
@@ -186,9 +220,17 @@ public class RedisMessageStore extends AbstractKeyValueMessageStore implements B
 
 	private void rethrowAsIllegalArgumentException(SerializationException e) {
 		throw new IllegalArgumentException("If relying on the default RedisSerializer " +
-				"(JdkSerializationRedisSerializer) the Object must be Serializable. " +
+				"(AllowListJdkSerializationRedisSerializer) the Object must be Serializable. " +
 				"Either make it Serializable or provide your own implementation of " +
 				"RedisSerializer via 'setValueSerializer(..)'", e);
+	}
+
+	private static AllowListJdkSerializationRedisSerializer defaultValueSerializer(@Nullable ClassLoader classLoader,
+			Collection<String> allowedPatterns) {
+
+		AllowListJdkSerializationRedisSerializer serializer = new AllowListJdkSerializationRedisSerializer(classLoader);
+		serializer.setAllowedPatterns(allowedPatterns.toArray(new String[0]));
+		return serializer;
 	}
 
 	private static boolean isGetDelNotSupportedError(Exception exception) {

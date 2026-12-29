@@ -339,7 +339,8 @@ An unlisted class causes deserialization to fail with a `SerializationException`
 Endpoint allowed patterns apply only to the default serializer.
 When supplying a custom `RedisSerializer` through `setSerializer()` or the XML `serializer` attribute, configure its restrictions directly.
 For example, a `StringRedisSerializer` is suitable when both producers and consumers exchange strings rather than Java-serialized messages.
-The queue outbound channel adapter and the Redis message stores retain their existing serializer defaults.
+The queue outbound channel adapter retains its existing serializer default.
+See xref:redis.adoc#redis-message-store[Redis Message Store] for the defaults of the Redis message stores.
 
 ==== Inbound Adapter Configuration
 
@@ -584,6 +585,21 @@ The preceding example is a bean configuration, and it expects a `RedisConnection
 By default, the `RedisMessageStore` uses Java serialization to serialize the message.
 However, if a different serialization technique (such as JSON) is required, a custom serializer can be set into the `valueSerializer` property of the `RedisMessageStore`.
 
+[[redis-message-store-deserialization]]
+Starting with version 7.2.2, the default serializer is an `AllowListJdkSerializationRedisSerializer`, which deserializes only the framework and JDK types listed in `AllowListDeserializingConverter.DEFAULT_ALLOWED_PATTERNS`.
+Use `addAllowedPatterns()` to allow your own types in addition to the defaults:
+
+[source,java]
+----
+RedisMessageStore store = new RedisMessageStore(redisConnectionFactory);
+store.addAllowedPatterns("com.example.model.*");
+----
+
+See xref:security.adoc#java-deserialization[Java Deserialization] for more information.
+
+IMPORTANT: Configure the patterns before the application reads messages which are already in the store.
+A message is removed from Redis before it is deserialized when it is polled from a `RedisChannelMessageStore` or removed from a `RedisMessageStore`, so a message with a type that is not allowed is lost.
+
 The Framework provides Jackson serializer and deserializer implementations for `Message` instances and `MessageHeaders` instances -- `MessageJsonDeserializer` and `MessageHeadersJsonSerializer`, respectively.
 They have to be configured with the `SimpleModule` options for the `ObjectMapper`.
 In addition, the `enableDefaultTyping` should be set on the `ObjectMapper` to add type information for each serialized complex object.
@@ -609,7 +625,7 @@ Starting with version 4.3.12, `RedisMessageStore` supports the `prefix` option t
 The `RedisMessageStore` xref:redis.adoc#redis-message-store[shown earlier] maintains each group as a value under a single key (the group ID).
 While a `QueueChannel` can be used for persistence, a specialized `RedisChannelMessageStore` is provided for that purpose (since version 4.0).
 This store uses a `LIST` for each channel, `LPUSH` when sending messages, and `RPOP` when receiving messages.
-By default, this store also uses JDK serialization, but it can be modified for the value serializer, as xref:redis.adoc#redis-message-store[described earlier].
+By default, this store also uses JDK serialization with the same allowed types, but it can be modified for the value serializer, as xref:redis.adoc#redis-message-store[described earlier].
 
 It is recommended to use a store-backing channel, instead of using the general `RedisMessageStore`.
 The following example defines a Redis message store and uses it in a channel with a queue:

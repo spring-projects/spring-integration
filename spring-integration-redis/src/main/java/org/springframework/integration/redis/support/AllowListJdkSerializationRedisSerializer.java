@@ -5,6 +5,8 @@
 
 package org.springframework.integration.redis.support;
 
+import java.util.Set;
+
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.core.serializer.support.SerializingConverter;
@@ -23,6 +25,7 @@ import org.springframework.integration.support.converter.AllowListDeserializingC
  * Arrays, primitives, {@link String} and {@link Number} types are always allowed.
  *
  * @author Artem Bilan
+ * @author Ievgen Bondarenko
  *
  * @since 5.5.23
  *
@@ -56,6 +59,26 @@ public class AllowListJdkSerializationRedisSerializer implements RedisSerializer
 						? new AllowListDeserializingConverter(classLoader)
 						: new AllowListDeserializingConverter();
 		this.deserializer.setAllowedPatterns(DEFAULT_ALLOWED_PATTERNS);
+	}
+
+	/**
+	 * Set package/class patterns that are allowed to be deserialized,
+	 * replacing all the existing ones, including the defaults.
+	 * Use {@link #addAllowedPatterns(String...)} to keep the defaults.
+	 * @param patterns the patterns to set.
+	 * @since 7.2.2
+	 */
+	public void setAllowedPatterns(String... patterns) {
+		this.deserializer.setAllowedPatterns(patterns);
+	}
+
+	/**
+	 * Return the patterns that are allowed to be deserialized.
+	 * @return the patterns.
+	 * @since 7.2.2
+	 */
+	public Set<String> getAllowedPatterns() {
+		return this.deserializer.getAllowedPatterns();
 	}
 
 	/**

@@ -152,7 +152,7 @@ See xref:aggregator.adoc#untrusted-correlation-keys[Untrusted Correlation Keys] 
 [[java-deserialization]]
 === Java Deserialization
 
-Components that read Java-serialized data, such as the `PayloadDeserializingTransformer`, the `JdbcMessageStore`, the `JdbcChannelMessageStore`, the MongoDB message stores and the `SerializingHttpMessageConverter`, deserialize through an `AllowListDeserializingConverter`.
+Components that read Java-serialized data, such as the `PayloadDeserializingTransformer`, the `JdbcMessageStore`, the `JdbcChannelMessageStore`, the MongoDB message stores, the Redis message stores and the `SerializingHttpMessageConverter`, deserialize through an `AllowListDeserializingConverter`.
 Starting with version 7.2, the converter allows only the framework and JDK types listed in `AllowListDeserializingConverter.DEFAULT_ALLOWED_PATTERNS`, instead of all classes when no patterns are configured.
 The list names each class explicitly; for example, `Number` subclasses are not allowed implicitly, only the listed number types are.
 Primitives, `String` and arrays of allowed types are always allowed.

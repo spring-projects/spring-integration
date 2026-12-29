@@ -102,3 +102,9 @@ See xref:jms.adoc[JMS Support] for more information.
 
 The `DefaultJmsHeaderMapper` can now be configured with the patterns of the message header names to map outbound to JMS properties, through its `setOutboundHeaderNames()` method.
 See xref:jms.adoc#jms-header-mapping[Mapping Message Headers to and from JMS Message] for more information.
+
+[[x7.2-redis-changes]]
+=== Redis Support Changes
+
+Starting with version 7.2.2, the `RedisMessageStore`, `RedisChannelMessageStore` and `RedisChannelPriorityMessageStore` deserialize only the default framework and JDK types; use `addAllowedPatterns()` to trust your own types.
+See xref:redis.adoc#redis-message-store[Redis Message Store] for more information.

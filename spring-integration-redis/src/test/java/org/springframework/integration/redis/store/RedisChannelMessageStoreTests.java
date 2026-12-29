@@ -16,10 +16,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
+import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.integration.channel.NullChannel;
 import org.springframework.integration.history.MessageHistory;
 import org.springframework.integration.redis.RedisContainerTest;
+import org.springframework.integration.redis.util.Address;
 import org.springframework.integration.store.MessageGroup;
 import org.springframework.integration.support.MessageBuilder;
 import org.springframework.integration.support.MutableMessageBuilder;
@@ -31,12 +33,14 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * @author Gary Russell
  * @author Artem Bilan
  * @author Artem Vozhdayenko
  * @author Yingzi Zhang
+ * @author Ievgen Bondarenko
  *
  * @since 4.0
  *
@@ -189,6 +193,30 @@ class RedisChannelMessageStoreTests implements RedisContainerTest {
 		List<Message<?>> messages = new ArrayList<>(messageGroup.getMessages());
 		assertThat(messages.get(0)).isEqualTo(genericMessage);
 		assertThat(messages.get(0).getHeaders()).containsKeys(MessageHistory.HEADER_NAME);
+	}
+
+	@Test
+	void userTypesAreNotDeserializedByDefault() {
+		RedisChannelMessageStore store = new RedisChannelMessageStore(RedisContainerTest.connectionFactory());
+		store.setBeanClassLoader(getClass().getClassLoader());
+		Message<?> message = new GenericMessage<>(new Address());
+		String groupId = "userTypes";
+		try {
+			assertThatExceptionOfType(SerializationException.class)
+					.isThrownBy(() -> store.addMessageToGroup(groupId, message))
+					.withStackTraceContaining("Attempt to deserialize unauthorized class " + Address.class.getName());
+
+			store.addAllowedPatterns(Address.class.getName());
+			store.setBeanClassLoader(getClass().getClassLoader());
+			assertThat(store.getMessageGroup(groupId).size()).isEqualTo(1);
+
+			store.setAllowedPatterns(Address.class.getName());
+			assertThatExceptionOfType(SerializationException.class)
+					.isThrownBy(() -> store.getMessageGroup(groupId));
+		}
+		finally {
+			store.removeMessageGroup(groupId);
+		}
 	}
 
 	@Test

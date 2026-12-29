@@ -20,6 +20,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.BoundValueOperations;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.history.MessageHistory;
 import org.springframework.integration.redis.RedisContainerTest;
@@ -32,6 +33,7 @@ import org.springframework.messaging.support.GenericMessage;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
@@ -47,6 +49,7 @@ import static org.mockito.Mockito.when;
  * @author Artem Bilan
  * @author Artem Vozhdayenko
  * @author Yordan Tsintsov
+ * @author Ievgen Bondarenko
  *
  */
 class RedisMessageStoreTests implements RedisContainerTest {
@@ -161,6 +164,7 @@ class RedisMessageStoreTests implements RedisContainerTest {
 	@Test
 	void testAddAndRemoveSerializableObjectMessage() {
 		RedisMessageStore store = new RedisMessageStore(redisConnectionFactory);
+		store.addAllowedPatterns("org.springframework.integration.redis.util.*");
 		Address address = new Address();
 		address.setAddress(DEFAULT_PERSON_ADDRESS);
 		Person person = new Person(address, DEFAULT_PERSON_NAME);
@@ -172,6 +176,40 @@ class RedisMessageStoreTests implements RedisContainerTest {
 		assertThat(retrievedMessage.getPayload().getName()).isEqualTo(DEFAULT_PERSON_NAME);
 		assertThat(retrievedMessage.getPayload().getAddress().getAddress()).isEqualTo(DEFAULT_PERSON_ADDRESS);
 		assertThat(store.getMessage(objectMessage.getHeaders().getId())).isNull();
+	}
+
+	@Test
+	void userTypesAreNotDeserializedByDefault() {
+		RedisMessageStore store = new RedisMessageStore(redisConnectionFactory);
+		store.setBeanClassLoader(getClass().getClassLoader());
+		UUID id = store.addMessage(personMessage()).getHeaders().getId();
+
+		assertThatExceptionOfType(SerializationException.class)
+				.isThrownBy(() -> store.getMessage(id))
+				.withStackTraceContaining("Attempt to deserialize unauthorized class " + Person.class.getName());
+
+		store.addAllowedPatterns(Person.class.getName(), Address.class.getName());
+		assertThat(store.getMessage(id)).isNotNull();
+	}
+
+	@Test
+	void allowedPatternsAreKeptWithBeanClassLoader() {
+		RedisMessageStore store = new RedisMessageStore(redisConnectionFactory);
+		store.addAllowedPatterns("org.springframework.integration.redis.util.*");
+		store.setBeanClassLoader(getClass().getClassLoader());
+		UUID id = store.addMessage(personMessage()).getHeaders().getId();
+
+		assertThat(store.getMessage(id)).isNotNull();
+
+		store.setAllowedPatterns("org.springframework.integration.redis.util.*");
+		assertThatExceptionOfType(SerializationException.class)
+				.isThrownBy(() -> store.getMessage(id));
+	}
+
+	private static Message<Person> personMessage() {
+		Address address = new Address();
+		address.setAddress(DEFAULT_PERSON_ADDRESS);
+		return new GenericMessage<>(new Person(address, DEFAULT_PERSON_NAME));
 	}
 
 	@SuppressWarnings("unchecked")

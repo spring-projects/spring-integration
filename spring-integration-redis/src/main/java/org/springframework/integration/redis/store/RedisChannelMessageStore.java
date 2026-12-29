@@ -5,6 +5,7 @@
 
 package org.springframework.integration.redis.store;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -15,13 +16,14 @@ import org.springframework.beans.factory.BeanNameAware;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.JdkSerializationRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import org.springframework.integration.redis.support.AllowListJdkSerializationRedisSerializer;
 import org.springframework.integration.store.ChannelMessageStore;
 import org.springframework.integration.store.MessageGroup;
 import org.springframework.integration.store.MessageGroupFactory;
 import org.springframework.integration.store.SimpleMessageGroupFactory;
+import org.springframework.integration.support.converter.AllowListDeserializingConverter;
 import org.springframework.jmx.export.annotation.ManagedAttribute;
 import org.springframework.messaging.Message;
 import org.springframework.util.Assert;
@@ -33,6 +35,7 @@ import org.springframework.util.Assert;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Ievgen Bondarenko
  *
  * @since 4.0
  *
@@ -47,6 +50,9 @@ public class RedisChannelMessageStore
 
 	private MessageGroupFactory messageGroupFactory = new SimpleMessageGroupFactory();
 
+	private AllowListJdkSerializationRedisSerializer defaultValueSerializer =
+			defaultValueSerializer(null, AllowListDeserializingConverter.DEFAULT_ALLOWED_PATTERNS);
+
 	private boolean valueSerializerExplicitlySet;
 
 	/**
@@ -58,19 +64,21 @@ public class RedisChannelMessageStore
 		this.redisTemplate = new RedisTemplate<>();
 		this.redisTemplate.setConnectionFactory(connectionFactory);
 		this.redisTemplate.setKeySerializer(new StringRedisSerializer());
-		this.redisTemplate.setValueSerializer(new JdkSerializationRedisSerializer());
+		this.redisTemplate.setValueSerializer(this.defaultValueSerializer);
 		this.redisTemplate.afterPropertiesSet();
 	}
 
 	@Override
 	public void setBeanClassLoader(ClassLoader classLoader) {
 		if (!this.valueSerializerExplicitlySet) {
-			this.redisTemplate.setValueSerializer(new JdkSerializationRedisSerializer(classLoader));
+			this.defaultValueSerializer =
+					defaultValueSerializer(classLoader, this.defaultValueSerializer.getAllowedPatterns());
+			this.redisTemplate.setValueSerializer(this.defaultValueSerializer);
 		}
 	}
 
 	/**
-	 * Use a different serializer (default {@link JdkSerializationRedisSerializer} for
+	 * Use a different serializer (default {@link AllowListJdkSerializationRedisSerializer} for
 	 * the {@link Message}.
 	 *
 	 * @param valueSerializer The value serializer.
@@ -79,6 +87,33 @@ public class RedisChannelMessageStore
 		Assert.notNull(valueSerializer, "'valueSerializer' must not be null");
 		this.redisTemplate.setValueSerializer(valueSerializer);
 		this.valueSerializerExplicitlySet = true;
+	}
+
+	/**
+	 * Set patterns for packages/classes that are allowed to be deserialized by the default
+	 * {@link AllowListJdkSerializationRedisSerializer}, replacing all the existing ones, including the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}.
+	 * Use {@link #addAllowedPatterns(String...)} to keep the defaults.
+	 * Ignored if a custom {@link #setValueSerializer(RedisSerializer)} is provided.
+	 * @param patterns the patterns.
+	 * @since 7.2.2
+	 */
+	public void setAllowedPatterns(String... patterns) {
+		this.defaultValueSerializer.setAllowedPatterns(patterns);
+	}
+
+	/**
+	 * Add patterns for packages/classes that are allowed to be deserialized by the default
+	 * {@link AllowListJdkSerializationRedisSerializer}, in addition to the existing ones (by default the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}).
+	 * A class can be fully qualified, or a wildcard '*' is allowed at the beginning or end of the
+	 * class name. Examples: {@code com.example.*}, {@code *.MyClass}.
+	 * Ignored if a custom {@link #setValueSerializer(RedisSerializer)} is provided.
+	 * @param patterns the patterns.
+	 * @since 7.2.2
+	 */
+	public void addAllowedPatterns(String... patterns) {
+		this.defaultValueSerializer.addAllowedPatterns(patterns);
 	}
 
 	/**
@@ -162,6 +197,14 @@ public class RedisChannelMessageStore
 	public int getMessageGroupCount() {
 		Set<Object> keys = this.redisTemplate.keys(this.beanName + ":*");
 		return keys == null ? 0 : keys.size();
+	}
+
+	private static AllowListJdkSerializationRedisSerializer defaultValueSerializer(@Nullable ClassLoader classLoader,
+			Collection<String> allowedPatterns) {
+
+		AllowListJdkSerializationRedisSerializer serializer = new AllowListJdkSerializationRedisSerializer(classLoader);
+		serializer.setAllowedPatterns(allowedPatterns.toArray(new String[0]));
+		return serializer;
 	}
 
 }
