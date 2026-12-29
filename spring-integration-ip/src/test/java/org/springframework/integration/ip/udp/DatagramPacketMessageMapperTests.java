@@ -8,8 +8,11 @@ package org.springframework.integration.ip.udp;
 import java.net.DatagramPacket;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.integration.ip.IpHeaders;
 import org.springframework.integration.mapping.MessageMappingException;
@@ -24,6 +27,7 @@ import static org.mockito.Mockito.mock;
  * @author Gary Russell
  * @author Dave Syer
  * @author Artem Bilan
+ * @author Adam Xu
  *
  * @since 2.0
  */
@@ -101,6 +105,25 @@ public class DatagramPacketMessageMapperTests {
 		packet.setSocketAddress(new InetSocketAddress("localhost", 22222));
 		Message<byte[]> messageOut = mapper.toMessage(packet);
 		assertThat(messageOut.getPayload()).isEqualTo(message.getPayload());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	public void testAckHeaderWithLongHostname(boolean lengthCheck) {
+		String ackAddress = "udp-ack-receiver-0.udp-ack-headless.production.svc.cluster.local:11111";
+		Message<byte[]> message = MessageBuilder.withPayload("abc".getBytes(StandardCharsets.UTF_8)).build();
+		DatagramPacketMessageMapper mapper = new DatagramPacketMessageMapper();
+		mapper.setAckAddress(ackAddress);
+		mapper.setAcknowledge(true);
+		mapper.setLengthCheck(lengthCheck);
+		mapper.setBeanFactory(mock());
+		DatagramPacket packet = mapper.fromMessage(message);
+		packet.setSocketAddress(new InetSocketAddress("localhost", 22222));
+		Message<byte[]> messageOut = mapper.toMessage(packet);
+		assertThat(messageOut).isNotNull();
+		assertThat(messageOut.getPayload()).isEqualTo(message.getPayload());
+		assertThat(messageOut.getHeaders().get(IpHeaders.ACK_ADDRESS)).isEqualTo(ackAddress);
+		assertThat(messageOut.getHeaders().get(IpHeaders.ACK_ID)).isEqualTo(message.getHeaders().getId());
 	}
 
 	@Test
