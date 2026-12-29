@@ -173,7 +173,7 @@ public class RemoteFileStreamingMessageSourceTests implements TestApplicationCon
 		assertThat(failure.getSuppressed()).containsExactly(closeFailure);
 	}
 
-	private TestRemoteFileStreamingMessageSource streamingSource(RemoteFileTemplate<String> template) {
+	private static TestRemoteFileStreamingMessageSource streamingSource(RemoteFileTemplate<String> template) {
 		TestRemoteFileStreamingMessageSource source = new TestRemoteFileStreamingMessageSource(template, null);
 		source.setRemoteDirectory("inbox");
 		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);

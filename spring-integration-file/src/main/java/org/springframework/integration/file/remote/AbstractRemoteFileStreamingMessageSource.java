@@ -236,7 +236,24 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 
 	private Object remoteFileToMessage(AbstractFileInfo<F> file) {
 		try {
-			return readRemoteFile(file, remotePath(file));
+			String remotePath = remotePath(file);
+			Session<?> session = this.remoteFileTemplate.getSession();
+			InputStream stream = readRemoteFile(session, remotePath);
+			try {
+				return getMessageBuilderFactory()
+						.withPayload(stream)
+						.setHeader(IntegrationMessageHeaderAccessor.CLOSEABLE_RESOURCE, session)
+						.setHeader(FileHeaders.REMOTE_DIRECTORY, file.getRemoteDirectory())
+						.setHeader(FileHeaders.REMOTE_FILE, file.getFilename())
+						.setHeader(FileHeaders.REMOTE_HOST_PORT, session.getHostPort())
+						.setHeader(FileHeaders.REMOTE_FILE_INFO,
+								this.fileInfoJson ? file.toJson() : file);
+			}
+			catch (RuntimeException ex) {
+				closeAfterFailure(stream, ex);
+				closeAfterFailure(session, ex);
+				throw ex;
+			}
 		}
 		catch (RuntimeException ex) {
 			if (this.strictOrder) {
@@ -251,44 +268,6 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 				resetFilterIfNecessary(file);
 			}
 			throw ex;
-		}
-	}
-
-	private Object readRemoteFile(AbstractFileInfo<F> file, String remotePath) {
-		Session<?> session = this.remoteFileTemplate.getSession();
-		InputStream stream = null;
-		try {
-			stream = session.readRaw(remotePath);
-			return getMessageBuilderFactory()
-					.withPayload(stream)
-					.setHeader(IntegrationMessageHeaderAccessor.CLOSEABLE_RESOURCE, session)
-					.setHeader(FileHeaders.REMOTE_DIRECTORY, file.getRemoteDirectory())
-					.setHeader(FileHeaders.REMOTE_FILE, file.getFilename())
-					.setHeader(FileHeaders.REMOTE_HOST_PORT, session.getHostPort())
-					.setHeader(FileHeaders.REMOTE_FILE_INFO, this.fileInfoJson ? file.toJson() : file);
-		}
-		catch (IOException ex) {
-			closeAfterFailure(session, ex);
-			throw new UncheckedIOException("IOException when retrieving " + remotePath, ex);
-		}
-		catch (RuntimeException ex) {
-			// The consumer only takes ownership once the stream and headers are ready.
-			if (stream != null) {
-				closeAfterFailure(stream, ex);
-			}
-			closeAfterFailure(session, ex);
-			throw ex;
-		}
-	}
-
-	private static void closeAfterFailure(Closeable resource, Exception failure) {
-		try {
-			resource.close();
-		}
-		catch (IOException | RuntimeException ex) {
-			if (ex != failure) {
-				failure.addSuppressed(ex);
-			}
 		}
 	}
 
@@ -355,5 +334,30 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 	protected abstract List<AbstractFileInfo<F>> asFileInfoList(Collection<F> files);
 
 	protected abstract boolean isDirectory(F file);
+
+	private static InputStream readRemoteFile(Session<?> session, String remotePath) {
+		try {
+			return session.readRaw(remotePath);
+		}
+		catch (IOException ex) {
+			closeAfterFailure(session, ex);
+			throw new UncheckedIOException("IOException when retrieving " + remotePath, ex);
+		}
+		catch (RuntimeException ex) {
+			closeAfterFailure(session, ex);
+			throw ex;
+		}
+	}
+
+	private static void closeAfterFailure(Closeable resource, Exception failure) {
+		try {
+			resource.close();
+		}
+		catch (IOException | RuntimeException ex) {
+			if (ex != failure) {
+				failure.addSuppressed(ex);
+			}
+		}
+	}
 
 }
