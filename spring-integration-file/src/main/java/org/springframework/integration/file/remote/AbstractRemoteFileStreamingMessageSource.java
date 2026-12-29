@@ -5,6 +5,7 @@
 
 package org.springframework.integration.file.remote;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -45,6 +46,7 @@ import org.springframework.util.ObjectUtils;
  * @author Artem Bilan
  * @author Lukas Gemela
  * @author Trung Pham
+ * @author DaZuiZui
  *
  * @since 4.3
  *
@@ -236,9 +238,10 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 		try {
 			String remotePath = remotePath(file);
 			Session<?> session = this.remoteFileTemplate.getSession();
+			InputStream stream = readRemoteFile(session, remotePath);
 			try {
 				return getMessageBuilderFactory()
-						.withPayload(session.readRaw(remotePath))
+						.withPayload(stream)
 						.setHeader(IntegrationMessageHeaderAccessor.CLOSEABLE_RESOURCE, session)
 						.setHeader(FileHeaders.REMOTE_DIRECTORY, file.getRemoteDirectory())
 						.setHeader(FileHeaders.REMOTE_FILE, file.getFilename())
@@ -246,9 +249,10 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 						.setHeader(FileHeaders.REMOTE_FILE_INFO,
 								this.fileInfoJson ? file.toJson() : file);
 			}
-			catch (IOException e) {
-				session.close();
-				throw new UncheckedIOException("IOException when retrieving " + remotePath, e);
+			catch (RuntimeException ex) {
+				closeAfterFailure(stream, ex);
+				closeAfterFailure(session, ex);
+				throw ex;
 			}
 		}
 		catch (RuntimeException ex) {
@@ -330,5 +334,30 @@ public abstract class AbstractRemoteFileStreamingMessageSource<F>
 	protected abstract List<AbstractFileInfo<F>> asFileInfoList(Collection<F> files);
 
 	protected abstract boolean isDirectory(F file);
+
+	private static InputStream readRemoteFile(Session<?> session, String remotePath) {
+		try {
+			return session.readRaw(remotePath);
+		}
+		catch (IOException ex) {
+			closeAfterFailure(session, ex);
+			throw new UncheckedIOException("IOException when retrieving " + remotePath, ex);
+		}
+		catch (RuntimeException ex) {
+			closeAfterFailure(session, ex);
+			throw ex;
+		}
+	}
+
+	private static void closeAfterFailure(Closeable resource, Exception failure) {
+		try {
+			resource.close();
+		}
+		catch (IOException | RuntimeException ex) {
+			if (ex != failure) {
+				failure.addSuppressed(ex);
+			}
+		}
+	}
 
 }
