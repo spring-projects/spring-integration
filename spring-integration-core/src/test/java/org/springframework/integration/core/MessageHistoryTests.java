@@ -6,9 +6,17 @@
 package org.springframework.integration.core;
 
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.integration.channel.PublishSubscribeChannel;
+import org.springframework.integration.config.EnableIntegration;
+import org.springframework.integration.config.EnableMessageHistory;
+import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.history.MessageHistory;
 import org.springframework.integration.message.AdviceMessage;
 import org.springframework.integration.support.MessageBuilder;
@@ -24,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 /**
  * @author Mark Fisher
  * @author Artem Bilan
+ * @author WooSeung Kim
  *
  * @since 2.0
  */
@@ -117,6 +126,27 @@ public class MessageHistoryTests {
 		assertThat(history2.toString()).isEqualTo("testComponent-1,testComponent-2");
 	}
 
+	@Test
+	void originalMessageIsKeptOnDefaultErrorChannel() {
+		try (ConfigurableApplicationContext context =
+				new AnnotationConfigApplicationContext(MessageHistoryConfiguration.class)) {
+
+			PublishSubscribeChannel errorChannel =
+					context.getBean(IntegrationContextUtils.ERROR_CHANNEL_BEAN_NAME, PublishSubscribeChannel.class);
+			AtomicReference<Message<?>> received = new AtomicReference<>();
+			errorChannel.subscribe(received::set);
+			// With the default error logger
+			assertThat(errorChannel.getSubscriberCount()).isEqualTo(2);
+			Message<?> originalMessage = new GenericMessage<>("test");
+
+			errorChannel.send(new ErrorMessage(new RuntimeException("failed"), originalMessage));
+
+			assertThat(received.get()).isInstanceOf(ErrorMessage.class);
+			assertThat(MessageHistory.read(received.get())).isNotNull();
+			assertThat(received.get()).extracting("originalMessage").isSameAs(originalMessage);
+		}
+	}
+
 	private record TestComponent(int id) implements NamedComponent {
 
 		@Override
@@ -128,6 +158,13 @@ public class MessageHistoryTests {
 		public String getComponentType() {
 			return "type-" + this.id;
 		}
+
+	}
+
+	@Configuration
+	@EnableIntegration
+	@EnableMessageHistory
+	static class MessageHistoryConfiguration {
 
 	}
 
