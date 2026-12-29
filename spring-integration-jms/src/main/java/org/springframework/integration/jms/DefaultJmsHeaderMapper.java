@@ -44,6 +44,7 @@ import org.springframework.util.StringUtils;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Tanishq Choudhary
  */
 public class DefaultJmsHeaderMapper extends JmsHeaderMapper {
 
@@ -63,7 +64,7 @@ public class DefaultJmsHeaderMapper extends JmsHeaderMapper {
 
 	private volatile boolean mapInboundExpiration = false;
 
-	private volatile String[] propertyNames = { MessageHeaders.CONTENT_TYPE };
+	private volatile String[] propertyNames = { MessageHeaders.CONTENT_TYPE, CONTENT_TYPE_PROPERTY };
 
 	/**
 	 * Default constructor for this mapper.
@@ -75,7 +76,8 @@ public class DefaultJmsHeaderMapper extends JmsHeaderMapper {
 
 	/**
 	 * Construct a {@code DefaultJmsHeaderMapper} with the specified inbound property name patterns.
-	 * The default property entry name for {@code propertyNames} is {@link MessageHeaders#CONTENT_TYPE}.
+	 * The default property entry names for {@code propertyNames} are {@link MessageHeaders#CONTENT_TYPE}
+	 * and {@code content_type}, the JMS property name used for that header on the outbound side.
 	 * @param propertyNames the property name patterns to allow; supports {@code *} wildcards and {@code !}
 	 * negation.
 	 * @since 5.5.22
