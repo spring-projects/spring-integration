@@ -8,6 +8,7 @@ package org.springframework.integration.xml.selector;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.Locale;
 
 import org.jspecify.annotations.Nullable;
 import org.xml.sax.SAXParseException;
@@ -33,6 +34,7 @@ import org.springframework.xml.validation.XmlValidatorFactory;
  * @author Gary Russell
  * @author Liujiong
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -88,7 +90,7 @@ public class XmlValidatingMessageSelector implements MessageSelector {
 	public XmlValidatingMessageSelector(Resource schema, @Nullable String schemaType) throws IOException {
 		this(schema,
 				StringUtils.hasText(schemaType)
-						? SchemaType.valueOf(schemaType.toUpperCase().replaceFirst("-", "_"))
+						? SchemaType.valueOf(schemaType.toUpperCase(Locale.ROOT).replaceFirst("-", "_"))
 						: null);
 	}
 
