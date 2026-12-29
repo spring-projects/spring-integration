@@ -70,7 +70,7 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 
 	/**
 	 * Default user flag for marking messages as seen by this receiver:
-	 * {@value #DEFAULT_SI_USER_FLAG}.
+	 * {@value}.
 	 */
 	public static final String DEFAULT_SI_USER_FLAG = "spring-integration-mail-adapter";
 
@@ -230,9 +230,9 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 	}
 
 	/**
-	 * When a header mapper is provided determine whether an embedded {@link Part} (e.g
+	 * When a header mapper is provided determine whether an embedded {@link Part} (e.g.
 	 * {@link Message} or {@link Multipart} content is rendered as a byte[] in the
-	 * payload. Otherwise, leave as a {@link Part}. These objects are not suitable for
+	 * payload). Otherwise, leave as a {@link Part}. These objects are not suitable for
 	 * downstream serialization. Default: true.
 	 * <p>This has no effect if there is no header mapper, in that case the payload is the
 	 * {@link MimeMessage}.
@@ -247,21 +247,21 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 	/**
 	 * {@link MimeMessage#getContent()} returns just the email body.
 	 * <pre class="code">
-	 * foo
+	 * test body
 	 * </pre>
 	 * Some subclasses, such as {@code IMAPMessage} return some headers with the body.
 	 * <pre class="code">
-	 * To: foo@bar
-	 * From: bar@baz
+	 * To: to@example
+	 * From: from@example
 	 * Subject: Test Email
 	 *
-	 *  foo
+	 *  test body
 	 * </pre>
 	 * Starting with version 5.0, messages emitted by mail receivers will render the
 	 * content in the same way as the {@link MimeMessage} implementation returned by
 	 * javamail. In versions 2.2 through 4.3, the content was always just the body,
 	 * regardless of the underlying message type (unless a header mapper was provided,
-	 * in which case the payload was rendered by the underlying {@link MimeMessage}.
+	 * in which case the payload was rendered by the underlying {@link MimeMessage}).
 	 * <p>To revert to the previous behavior, set this flag to true. In addition, even
 	 * if a header mapper is provided, the payload will just be the email body.
 	 * @param simpleContent true to render simple content.
