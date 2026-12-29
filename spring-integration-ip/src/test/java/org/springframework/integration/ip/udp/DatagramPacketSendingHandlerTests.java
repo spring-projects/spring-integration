@@ -8,7 +8,9 @@ package org.springframework.integration.ip.udp;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,6 +32,7 @@ import static org.awaitility.Awaitility.await;
  * @author Gary Russell
  * @author Marcin Pilaczynski
  * @author Artem Bilan
+ * @author Adam Xu
  *
  * @since 2.0
  */
@@ -128,6 +131,73 @@ public class DatagramPacketSendingHandlerTests implements TestApplicationContext
 		System.arraycopy(src, offset + length - 6, dest, 0, 6);
 		assertThat(new String(dest)).isEqualTo(payload);
 		handler.stop();
+	}
+
+	@Test
+	public void verifySendWithAckAndLongAckHost() throws Exception {
+		String longAckHost = "udp-ack-receiver-0.udp-ack-headless.production.svc.cluster.local";
+		String payload = "abc";
+		AtomicInteger testPort = new AtomicInteger();
+		AtomicInteger ackPort = new AtomicInteger();
+		byte[] buffer = new byte[1000];
+		DatagramPacket receivedPacket = new DatagramPacket(buffer, buffer.length);
+		CountDownLatch listening = new CountDownLatch(1);
+		CountDownLatch ackListening = new CountDownLatch(1);
+		CompletableFuture<Message<byte[]>> receivedMessage = new CompletableFuture<>();
+		new SimpleAsyncTaskExecutor("verifySendWithAckAndLongAckHost-")
+				.execute(() -> {
+					try (DatagramSocket socket = new DatagramSocket()) {
+						testPort.set(socket.getLocalPort());
+						listening.countDown();
+						if (!ackListening.await(10, TimeUnit.SECONDS)) {
+							receivedMessage.completeExceptionally(new IllegalStateException("Ack listener did not start"));
+							return;
+						}
+						socket.receive(receivedPacket);
+						DatagramPacketMessageMapper mapper = new DatagramPacketMessageMapper();
+						mapper.setAcknowledge(true);
+						mapper.setLengthCheck(true);
+						mapper.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+						Message<byte[]> message = mapper.toMessage(receivedPacket);
+						if (message == null) {
+							receivedMessage.completeExceptionally(new IllegalStateException("Mapped message was null"));
+							return;
+						}
+						Object id = message.getHeaders().get(IpHeaders.ACK_ID);
+						if (id == null) {
+							receivedMessage.completeExceptionally(new IllegalStateException("Missing IpHeaders.ACK_ID"));
+							return;
+						}
+						byte[] ack = id.toString().getBytes(StandardCharsets.UTF_8);
+						DatagramPacket ackPack = new DatagramPacket(ack, ack.length,
+								new InetSocketAddress("localhost", ackPort.get()));
+						try (DatagramSocket out = new DatagramSocket()) {
+							out.send(ackPack);
+						}
+						receivedMessage.complete(message);
+					}
+					catch (Throwable ex) {
+						receivedMessage.completeExceptionally(ex);
+					}
+				});
+		assertThat(listening.await(10, TimeUnit.SECONDS)).isTrue();
+		UnicastSendingMessageHandler handler =
+				new UnicastSendingMessageHandler("localhost", testPort.get(), true, true, longAckHost, 0, 5000);
+		handler.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		handler.afterPropertiesSet();
+		handler.start();
+		try {
+			waitAckListening(handler);
+			ackPort.set(handler.getAckPort());
+			ackListening.countDown();
+			handler.handleMessage(MessageBuilder.withPayload(payload).build());
+			Message<byte[]> message = receivedMessage.get(10, TimeUnit.SECONDS);
+			assertThat(message.getHeaders().get(IpHeaders.ACK_ADDRESS)).isEqualTo(longAckHost + ":" + ackPort.get());
+			assertThat(new String(message.getPayload(), StandardCharsets.UTF_8)).isEqualTo(payload);
+		}
+		finally {
+			handler.stop();
+		}
 	}
 
 	public void waitAckListening(UnicastSendingMessageHandler handler) {

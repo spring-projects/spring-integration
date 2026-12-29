@@ -5,6 +5,7 @@
 
 package org.springframework.integration.ip.udp;
 
+import java.io.ByteArrayOutputStream;
 import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
 import java.net.DatagramPacket;
@@ -56,6 +57,7 @@ import org.springframework.util.StringUtils;
  * @author Dave Syer
  * @author Artem Bilan
  * @author Uwez Khan
+ * @author Adam Xu
  *
  * @since 2.0
  */
@@ -150,33 +152,31 @@ public class DatagramPacketMessageMapper implements InboundMessageMapper<Datagra
 	private DatagramPacket fromMessageWithAck(Message<?> message) {
 		Assert.state(StringUtils.hasText(this.ackAddress), "'ackAddress' must not be empty");
 		byte[] bytes = getPayloadAsBytes(message);
-		ByteBuffer buffer = ByteBuffer.allocate(100 + bytes.length); // NOSONAR magic number
-		if (this.lengthCheck) {
-			buffer.putInt(0); // placeholder for length
-		}
+		ByteArrayOutputStream headers = new ByteArrayOutputStream();
 		try {
-			buffer.put(IpHeaders.ACK_ADDRESS.getBytes(this.charset));
-			buffer.put((byte) '=');
-			buffer.put(this.ackAddress.getBytes(this.charset));
-			buffer.put((byte) ';');
+			headers.writeBytes(IpHeaders.ACK_ADDRESS.getBytes(this.charset));
+			headers.write('=');
+			headers.writeBytes(this.ackAddress.getBytes(this.charset));
+			headers.write(';');
 			UUID id = message.getHeaders().getId();
 			if (id != null) {
-				buffer.put(MessageHeaders.ID.getBytes(this.charset));
-				buffer.put((byte) '=');
-				buffer.put(id.toString().getBytes(this.charset));
-				buffer.put((byte) ';');
+				headers.writeBytes(MessageHeaders.ID.getBytes(this.charset));
+				headers.write('=');
+				headers.writeBytes(id.toString().getBytes(this.charset));
+				headers.write(';');
 			}
 		}
 		catch (UnsupportedEncodingException e) {
 			throw new MessagingException(message, "Failed to get headers", e);
 		}
-		int headersLength = buffer.position() - 4; // NOSONAR magic number
-		buffer.put(bytes);
+		byte[] headerBytes = headers.toByteArray();
+		int bodyLength = headerBytes.length + bytes.length;
+		ByteBuffer buffer = ByteBuffer.allocate((this.lengthCheck ? Integer.BYTES : 0) + bodyLength);
 		if (this.lengthCheck) {
-			// insert the length (not including the length bytes)
-			// default ByteOrder is	ByteOrder.BIG_ENDIAN (network byte order)
-			buffer.putInt(0, bytes.length + headersLength);
+			buffer.putInt(bodyLength);
 		}
+		buffer.put(headerBytes);
+		buffer.put(bytes);
 		return new DatagramPacket(buffer.array(), buffer.position());
 	}
 
