@@ -873,7 +873,7 @@ public class KafkaMessageSource<K, V> extends AbstractMessageSource<Object>
 			Assert.state(this.ackInfo.getConsumer() != null, "'consumer' must not be null");
 			this.ackInfo.getConsumer().seek(this.ackInfo.getTopicPartition(), record.offset());
 			Set<KafkaAckInfo<K, V>> inflight = this.ackInfo.getOffsets().get(this.ackInfo.getTopicPartition());
-			Assert.state(inflight != null, "'infligt' must not be null");
+			Assert.state(inflight != null, "'inflight' must not be null");
 			synchronized (inflight) {
 				if (inflight.size() > 1) {
 					List<Long> rewound =
