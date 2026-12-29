@@ -942,6 +942,26 @@ public class TcpNioConnectionTests implements TestApplicationContextAware {
 				.isFalse();
 	}
 
+	@Test
+	void closeDoesNotBlockWhenPipeIsFull() throws Exception {
+		try (SocketChannel socketChannel = SocketChannel.open()) {
+			TcpNioConnection connection = new TcpNioConnection(socketChannel, true, false, this.nullPublisher, null);
+			byte[] unreadData = "12345".getBytes();
+			for (byte unreadByte : unreadData) {
+				connection.sendToPipe(ByteBuffer.wrap(new byte[] {unreadByte}));
+			}
+
+			Future<?> closeFuture = this.executor.submit(connection::close);
+
+			// Must not wait for the default 'pipeTimeout' of 60 seconds
+			assertThat(closeFuture).succeedsWithin(Duration.ofSeconds(10));
+			assertThat(connection.isOpen()).isFalse();
+
+			// The data received before closing is still available, followed by the end of stream
+			assertThat(connection.inputStream().readAllBytes()).isEqualTo(unreadData);
+		}
+	}
+
 	private static void testMulti(boolean multiAccept) throws InterruptedException, IOException {
 		CountDownLatch serverReadyLatch = new CountDownLatch(1);
 		CountDownLatch latch = new CountDownLatch(21);

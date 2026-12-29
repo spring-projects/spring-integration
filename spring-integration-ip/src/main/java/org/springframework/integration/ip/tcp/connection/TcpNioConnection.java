@@ -827,12 +827,9 @@ public class TcpNioConnection extends TcpConnectionSupport {
 		public void close() throws IOException {
 			super.close();
 			this.isClosed = true;
-			try {
-				this.buffers.offer(EOF, TcpNioConnection.this.pipeTimeout, TimeUnit.MILLISECONDS);
-			}
-			catch (@SuppressWarnings(UNUSED) InterruptedException e) {
-				Thread.currentThread().interrupt();
-			}
+			// The marker is only needed to wake up a reader waiting on an empty queue.
+			// If the queue is full, the reader drains it and then checks the 'isClosed' flag.
+			this.buffers.offer(EOF);
 		}
 
 		@Override
