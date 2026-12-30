@@ -24,12 +24,17 @@ import reactor.core.scheduler.Schedulers;
 
 import org.springframework.integration.channel.AbstractMessageChannel;
 import org.springframework.integration.mapping.BytesMessageMapper;
-import org.springframework.integration.support.json.EmbeddedHeadersJsonMessageMapper;
 import org.springframework.integration.zeromq.ZeroMqProxy;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.SubscribableChannel;
 import org.springframework.util.Assert;
+import java.util.List;
+
+import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.springframework.integration.mapping.BytesMessageMapperFactory;
+import org.springframework.util.ClassUtils;
+
 
 /**
  * The {@link SubscribableChannel} implementation over ZeroMQ sockets.
@@ -81,7 +86,7 @@ public class ZeroMqChannel extends AbstractMessageChannel implements Subscribabl
 
 	private Duration consumeDelay = DEFAULT_CONSUME_DELAY;
 
-	private BytesMessageMapper messageMapper = new EmbeddedHeadersJsonMessageMapper();
+	private BytesMessageMapper messageMapper = initMessageMapper();
 
 	private Consumer<ZMQ.Socket> sendSocketConfigurer = (socket) -> {
 	};
@@ -262,7 +267,7 @@ public class ZeroMqChannel extends AbstractMessageChannel implements Subscribabl
 	 * Provide a {@link BytesMessageMapper} to convert to/from messages when send or receive happens
 	 * on the sockets.
 	 * @param messageMapper the {@link BytesMessageMapper} to use;
-	 *                      defaults to {@link EmbeddedHeadersJsonMessageMapper}.
+	 *                      defaults to {@link BytesMessageMapper}.
 	 */
 	public void setMessageMapper(BytesMessageMapper messageMapper) {
 		Assert.notNull(messageMapper, "'messageMapper' must not be null");
@@ -344,6 +349,20 @@ public class ZeroMqChannel extends AbstractMessageChannel implements Subscribabl
 		if (this.subscriberDataDisposable != null) {
 			this.subscriberDataDisposable.dispose(); // NOSONAR
 		}
+	}
+
+	private static BytesMessageMapper initMessageMapper() {
+		List<BytesMessageMapperFactory> factories =
+				SpringFactoriesLoader.loadFactories(BytesMessageMapperFactory.class,
+						ClassUtils.getDefaultClassLoader());
+
+		return factories.stream()
+				.filter(BytesMessageMapperFactory::isAvailable)
+				.findFirst()
+				.map(BytesMessageMapperFactory::createMapper)
+				.orElseThrow(() -> new IllegalStateException(
+						"No BytesMessageMapper implementation is available. "
+								+ "Add spring-integration-json to the classpath."));
 	}
 
 }

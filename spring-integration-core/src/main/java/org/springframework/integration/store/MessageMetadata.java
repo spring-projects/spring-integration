@@ -9,7 +9,7 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.util.UUID;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
+
 
 /**
  * Value Object holding metadata about a Message in the MessageStore.
@@ -27,7 +27,6 @@ public class MessageMetadata implements Serializable {
 
 	private volatile long timestamp;
 
-	@JsonCreator
 	public MessageMetadata(UUID messageId) {
 		this.messageId = messageId;
 	}

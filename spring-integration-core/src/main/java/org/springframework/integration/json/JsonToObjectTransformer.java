@@ -21,13 +21,14 @@ import org.springframework.expression.Expression;
 import org.springframework.integration.expression.ExpressionUtils;
 import org.springframework.integration.expression.FunctionExpression;
 import org.springframework.integration.mapping.support.JsonHeaders;
-import org.springframework.integration.support.json.JacksonMessagingUtils;
 import org.springframework.integration.support.json.JsonObjectMapper;
 import org.springframework.integration.support.json.JsonObjectMapperProvider;
 import org.springframework.integration.transformer.AbstractTransformer;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.util.Assert;
+
+import org.springframework.integration.support.json.JsonObjectMapperProvider;
 
 /**
  * Transformer implementation that converts a JSON string payload into an instance of the
@@ -67,8 +68,7 @@ public class JsonToObjectTransformer extends AbstractTransformer implements Bean
 
 	private final JsonObjectMapper<?, ?> jsonObjectMapper;
 
-	private final Set<String> trustedPackages = new LinkedHashSet<>(JacksonMessagingUtils.DEFAULT_TRUSTED_PACKAGES);
-
+	private final Set<String> trustedPackages = new LinkedHashSet<>(JsonObjectMapperProvider.DEFAULT_TRUSTED_PACKAGES);
 	@SuppressWarnings("NullAway.Init")
 	private ClassLoader classLoader;
 
@@ -162,7 +162,7 @@ public class JsonToObjectTransformer extends AbstractTransformer implements Bean
 	 * Specify the packages to trust when a target type is resolved from the request
 	 * message {@link JsonHeaders} type id headers. By default, only the Spring messaging
 	 * and integration packages (plus {@code java.lang} and {@code java.util}) are trusted
-	 * (see {@link JacksonMessagingUtils#DEFAULT_TRUSTED_PACKAGES}), so a type resolved from
+	 * (see {@link JsonObjectMapperProvider#DEFAULT_TRUSTED_PACKAGES}), so a type resolved from
 	 * an untrusted package is rejected to prevent deserialization of arbitrary, potentially
 	 * dangerous classes supplied by an untrusted source. Add your own application packages
 	 * here to allow them, or use {@code "*"} to trust all packages (not recommended when the

@@ -10,4 +10,5 @@ dependencies {
     testImplementation libs.io.lettuce.core
     testImplementation libs.com.jayway.jsonpath
     testImplementation 'tools.jackson.core:jackson-databind'
+    testImplementation project(':spring-integration-json')
 }

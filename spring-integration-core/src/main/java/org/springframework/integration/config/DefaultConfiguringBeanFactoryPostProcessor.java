@@ -37,7 +37,6 @@ import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.context.IntegrationProperties;
 import org.springframework.integration.handler.LoggingHandler;
 import org.springframework.integration.handler.support.IntegrationMessageHandlerMethodFactory;
-import org.springframework.integration.json.JsonPathUtils;
 import org.springframework.integration.support.DefaultMessageBuilderFactory;
 import org.springframework.integration.support.SmartLifecycleRoleController;
 import org.springframework.integration.support.channel.BeanFactoryChannelResolver;
@@ -72,7 +71,6 @@ public class DefaultConfiguringBeanFactoryPostProcessor implements BeanDefinitio
 
 	private static final @Nullable Class<?> XPATH_CLASS;
 
-	private static final boolean JSON_PATH_PRESENT = ClassUtils.isPresent("com.jayway.jsonpath.JsonPath", null);
 
 	static {
 		Class<?> xpathClass = null;
@@ -306,24 +304,11 @@ public class DefaultConfiguringBeanFactoryPostProcessor implements BeanDefinitio
 	 */
 	private void registerBuiltInBeans() {
 		int registryId = System.identityHashCode(this.registry);
-		jsonPath(registryId);
 		xpath(registryId);
 		REGISTRIES_PROCESSED.add(registryId);
 	}
 
-	private void jsonPath(int registryId) throws LinkageError {
-		String jsonPathBeanName = "jsonPath";
-		if (JSON_PATH_PRESENT) {
-			if (!this.beanFactory.containsBean(jsonPathBeanName) && !REGISTRIES_PROCESSED.contains(registryId)) {
-				IntegrationConfigUtils.registerSpelFunctionBean(this.registry, jsonPathBeanName,
-						JsonPathUtils.class, "evaluate");
-			}
-		}
-		else {
-			LOGGER.debug("The '#jsonPath' SpEL function cannot be registered: " +
-					"there is no jayway json-path.jar on the classpath.");
-		}
-	}
+
 
 	private void xpath(int registryId) throws LinkageError {
 		String xpathBeanName = "xpath";

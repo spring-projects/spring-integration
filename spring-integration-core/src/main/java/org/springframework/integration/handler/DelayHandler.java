@@ -21,7 +21,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
+
 import org.aopalliance.aop.Advice;
 import org.jspecify.annotations.Nullable;
 
@@ -687,7 +687,6 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 		@SuppressWarnings("serial")
 		private final Message<?> original;
 
-		@JsonCreator
 		DelayedMessageWrapper(Message<?> original, long requestDate) {
 			this.original = original;
 			this.requestDate = requestDate;

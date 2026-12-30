@@ -17,13 +17,14 @@ import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.core.convert.support.DefaultConversionService;
-import org.springframework.integration.support.json.JacksonPresent;
 import org.springframework.integration.support.utils.IntegrationUtils;
 import org.springframework.messaging.converter.ByteArrayMessageConverter;
 import org.springframework.messaging.converter.CompositeMessageConverter;
 import org.springframework.messaging.converter.GenericMessageConverter;
-import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.MessageConverter;
+
+import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.springframework.util.ClassUtils;
 
 /**
  * A {@link CompositeMessageConverter} extension with some default {@link MessageConverter}s
@@ -32,7 +33,7 @@ import org.springframework.messaging.converter.MessageConverter;
  * <p>
  * The default converts are (declared exactly in this order):
  * <ul>
- *  <li> {@link JacksonJsonMessageConverter} if Jackson processor is present in classpath;
+ *  <li> JSON message converter if an implementation is available in the classpath;
  *  <li> {@link ByteArrayMessageConverter}
  *  <li> {@link ObjectStringMessageConverter}
  *  <li> {@link GenericMessageConverter}
@@ -99,19 +100,10 @@ public class ConfigurableCompositeMessageConverter extends CompositeMessageConve
 	private static Collection<MessageConverter> initDefaults() {
 		List<MessageConverter> converters = new LinkedList<>();
 
-		if (JacksonPresent.isJackson3Present()) {
-			JacksonJsonMessageConverter jsonMessageConverter = new JacksonJsonMessageConverter();
-			jsonMessageConverter.setStrictContentTypeMatch(true);
-			converters.add(jsonMessageConverter);
-		}
-		else if (JacksonPresent.isJackson2Present()) {
-			var mappingJackson2MessageConverter =
-					new org.springframework.messaging.converter.MappingJackson2MessageConverter();
-			mappingJackson2MessageConverter.setStrictContentTypeMatch(true);
-			mappingJackson2MessageConverter.setObjectMapper(
-					new org.springframework.integration.support.json.Jackson2JsonObjectMapper().getObjectMapper());
-			converters.add(mappingJackson2MessageConverter);
-		}
+		SpringFactoriesLoader.loadFactories(IntegrationMessageConverterFactory.class,
+						ClassUtils.getDefaultClassLoader())
+				.forEach(factory -> converters.addAll(factory.createMessageConverters()));
+
 		converters.add(new ByteArrayMessageConverter());
 		converters.add(new ObjectStringMessageConverter());
 

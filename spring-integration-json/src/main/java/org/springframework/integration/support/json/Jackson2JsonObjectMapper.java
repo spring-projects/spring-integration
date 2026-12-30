@@ -75,6 +75,9 @@ public class Jackson2JsonObjectMapper extends AbstractJacksonJsonObjectMapper<Js
 				.configure(MapperFeature.DEFAULT_VIEW_INCLUSION, false)
 				.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 				.build();
+
+		Jackson2IntegrationJsonMixins.register(this.objectMapper);
+
 		registerWellKnownModulesIfAvailable();
 	}
 

@@ -5,7 +5,12 @@
 
 package org.springframework.integration.support.json;
 
+import java.util.List;
+
 import org.jspecify.annotations.Nullable;
+
+import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.springframework.util.ClassUtils;
 
 /**
  * Simple factory to provide {@linkplain JsonObjectMapper}
@@ -19,57 +24,68 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 3.0
  *
- * @see JacksonJsonObjectMapper
+ * @see JsonObjectMapperFactory
  */
 public final class JsonObjectMapperProvider {
 
-	private JsonObjectMapperProvider() {
-	}
-
 	/**
-	 * Return an object mapper if available.
-	 * @return the mapper.
-	 * @throws IllegalStateException if an implementation is not available.
+	 * The packages to trust on JSON deserialization by default.
+	 * A package is matched exactly: its subpackages are not trusted.
 	 */
-	@SuppressWarnings("removal")
-	public static JsonObjectMapper<?, ?> newInstance() {
-		if (JacksonPresent.isJackson3Present()) {
-			return new JacksonJsonObjectMapper();
-		}
-		else if (JacksonPresent.isJackson2Present()) {
-			return new Jackson2JsonObjectMapper();
-		}
-		else {
-			throw new IllegalStateException("No jackson-databind.jar is present in the classpath.");
-		}
-	}
+	public static final List<String> DEFAULT_TRUSTED_PACKAGES =
+			List.of(
+					"java.util",
+					"java.lang",
+					"org.springframework.messaging.support",
+					"org.springframework.integration.support",
+					"org.springframework.integration.message",
+					"org.springframework.integration.store",
+					"org.springframework.integration.history",
+					"org.springframework.integration.handler"
+			);
 
-	/**
-	 * Return an object mapper (if available) aware of messaging classes to (de)serialize.
-	 * @return the mapper.
-	 * @throws IllegalStateException if an implementation is not available.
-	 * @since 7.0
-	 */
-	@SuppressWarnings("removal")
-	public static JsonObjectMapper<?, ?> newMessagingAwareInstance(String @Nullable ... trustedPackages) {
-		if (JacksonPresent.isJackson3Present()) {
-			return new JacksonJsonObjectMapper(JacksonMessagingUtils.messagingAwareMapper(trustedPackages));
-		}
-		else if (JacksonPresent.isJackson2Present()) {
-			return new Jackson2JsonObjectMapper(JacksonJsonUtils.messagingAwareMapper(trustedPackages));
-		}
-		else {
-			throw new IllegalStateException("No jackson-databind.jar is present in the classpath.");
-		}
-	}
+        private JsonObjectMapperProvider() {
+        }
 
-	/**
-	 * Returns true if a supported JSON implementation is on the class path.
-	 * @return true if {@link #newInstance()} will return a mapper.
-	 * @since 4.2.7
-	 */
-	public static boolean jsonAvailable() {
-		return JacksonPresent.isJackson3Present() || JacksonPresent.isJackson2Present();
-	}
+        /**
+         * Return an object mapper if available.
+         * @return the mapper.
+         * @throws IllegalStateException if an implementation is not available.
+         */
+        public static JsonObjectMapper<?, ?> newInstance() {
+                return getFactory().newInstance();
+        }
+
+        /**
+         * Return an object mapper (if available) aware of messaging classes to (de)serialize.
+         * @return the mapper.
+         * @throws IllegalStateException if an implementation is not available.
+         * @since 7.0
+         */
+        public static JsonObjectMapper<?, ?> newMessagingAwareInstance(String @Nullable ... trustedPackages) {
+                return getFactory().newMessagingAwareInstance(trustedPackages);
+        }
+
+        /**
+         * Returns true if a supported JSON implementation is on the class path.
+         * @return true if {@link #newInstance()} will return a mapper.
+         * @since 4.2.7
+         */
+        public static boolean jsonAvailable() {
+                return getFactories().stream().anyMatch(JsonObjectMapperFactory::isAvailable);
+        }
+
+        private static JsonObjectMapperFactory getFactory() {
+                return getFactories().stream()
+                                .filter(JsonObjectMapperFactory::isAvailable)
+                                .findFirst()
+                                .orElseThrow(() ->
+                                                new IllegalStateException("No jackson-databind.jar is present in the classpath."));
+        }
+
+        private static List<JsonObjectMapperFactory> getFactories() {
+                return SpringFactoriesLoader.loadFactories(JsonObjectMapperFactory.class,
+                                ClassUtils.getDefaultClassLoader());
+        }
 
 }

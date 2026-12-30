@@ -1,0 +1,18 @@
+description = 'Spring Integration JSON Support'
+
+dependencies {
+    optionalApi 'tools.jackson.core:jackson-databind'
+    optionalApi('tools.jackson.module:jackson-module-kotlin') {
+        exclude group: 'org.jetbrains.kotlin'
+    }
+
+    optionalApi 'com.fasterxml.jackson.core:jackson-databind'
+    optionalApi 'com.fasterxml.jackson.datatype:jackson-datatype-jdk8'
+    optionalApi 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+    optionalApi 'com.fasterxml.jackson.datatype:jackson-datatype-joda'
+    optionalApi('com.fasterxml.jackson.module:jackson-module-kotlin') {
+        exclude group: 'org.jetbrains.kotlin'
+    }
+
+    optionalApi libs.com.jayway.jsonpath
+}

@@ -48,7 +48,6 @@ import org.springframework.integration.acks.AcknowledgmentCallbackFactory;
 import org.springframework.integration.core.Pausable;
 import org.springframework.integration.endpoint.AbstractMessageSource;
 import org.springframework.integration.support.AbstractIntegrationMessageBuilder;
-import org.springframework.integration.support.json.JacksonMessagingUtils;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
@@ -71,6 +70,8 @@ import org.springframework.messaging.Message;
 import org.springframework.util.Assert;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
+
+import org.springframework.integration.support.json.JsonObjectMapperProvider;
 
 /**
  * Polled message source for Apache Kafka.
@@ -259,14 +260,14 @@ public class KafkaMessageSource<K, V> extends AbstractMessageSource<Object>
 		if (JacksonPresent.isJackson3Present()) {
 			JsonKafkaHeaderMapper headerMapper = new JsonKafkaHeaderMapper();
 			headerMapper.addTrustedPackages(
-					JacksonMessagingUtils.DEFAULT_TRUSTED_PACKAGES
+					JsonObjectMapperProvider.DEFAULT_TRUSTED_PACKAGES
 							.toArray(new String[0]));
 			messagingMessageConverter.setHeaderMapper(headerMapper);
 		}
 		else if (JacksonPresent.isJackson2Present()) {
 			var headerMapper = new org.springframework.kafka.support.DefaultKafkaHeaderMapper();
 			headerMapper.addTrustedPackages(
-					org.springframework.integration.support.json.JacksonJsonUtils.DEFAULT_TRUSTED_PACKAGES
+					org.springframework.integration.support.json.JsonObjectMapperProvider.DEFAULT_TRUSTED_PACKAGES
 							.toArray(new String[0]));
 			messagingMessageConverter.setHeaderMapper(headerMapper);
 		}

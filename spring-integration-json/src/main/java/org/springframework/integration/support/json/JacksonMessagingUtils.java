@@ -31,6 +31,11 @@ import org.springframework.integration.message.AdviceMessage;
 import org.springframework.integration.support.MutableMessage;
 import org.springframework.messaging.support.ErrorMessage;
 import org.springframework.messaging.support.GenericMessage;
+import org.springframework.integration.handler.DelayHandler;
+import org.springframework.integration.history.MessageHistory;
+import org.springframework.integration.store.MessageGroupMetadata;
+import org.springframework.integration.store.MessageHolder;
+import org.springframework.integration.store.MessageMetadata;
 
 /**
  * Utility for creating Jackson {@link JsonMapper} instance for Spring messaging.

@@ -25,7 +25,6 @@ import org.springframework.aot.hint.ReflectionHints;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.aot.hint.SerializationHints;
-import org.springframework.aot.hint.TypeReference;
 import org.springframework.beans.factory.config.BeanExpressionContext;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.integration.aggregator.MessageGroupProcessor;
@@ -43,7 +42,6 @@ import org.springframework.integration.gateway.RequestReplyExchanger;
 import org.springframework.integration.handler.AbstractReplyProducingMessageHandler;
 import org.springframework.integration.handler.DelayHandler;
 import org.springframework.integration.history.MessageHistory;
-import org.springframework.integration.json.JsonPathUtils;
 import org.springframework.integration.message.AdviceMessage;
 import org.springframework.integration.routingslip.ExpressionEvaluatingRoutingSlipRouteStrategy;
 import org.springframework.integration.store.MessageGroupMetadata;
@@ -90,19 +88,9 @@ class CoreRuntimeHints implements RuntimeHintsRegistrar {
 						Pausable.class)
 				.forEach(type -> reflectionHints.registerType(type, MemberCategory.INVOKE_PUBLIC_METHODS));
 
-		if (ClassUtils.isPresent("com.jayway.jsonpath.JsonPath", classLoader)) {
-			reflectionHints.registerType(JsonPathUtils.class, MemberCategory.INVOKE_PUBLIC_METHODS);
-		}
 
-		registerJackson2Hints(reflectionHints);
 
-		reflectionHints.registerType(
-				TypeReference.of("org.springframework.integration.json.JacksonPropertyAccessor$ComparableJsonNode"),
-				MemberCategory.INVOKE_PUBLIC_METHODS);
 
-		reflectionHints.registerType(
-				TypeReference.of("org.springframework.integration.json.JacksonPropertyAccessor$ArrayNodeAsList"),
-				MemberCategory.INVOKE_PUBLIC_METHODS);
 
 		// For #xpath() SpEL function
 		reflectionHints.registerTypeIfPresent(classLoader, "org.springframework.integration.xml.xpath.XPathUtils",
@@ -159,15 +147,6 @@ class CoreRuntimeHints implements RuntimeHintsRegistrar {
 		proxyHints.registerJdkProxy(AopProxyUtils.completeJdkProxyInterfaces(proxiedInterfaces));
 	}
 
-	@Deprecated(since = "7.0", forRemoval = true)
-	private static void registerJackson2Hints(ReflectionHints reflectionHints) {
-		reflectionHints.registerType(
-				TypeReference.of("org.springframework.integration.json.JsonPropertyAccessor$ComparableJsonNode"),
-				MemberCategory.INVOKE_PUBLIC_METHODS);
 
-		reflectionHints.registerType(
-				TypeReference.of("org.springframework.integration.json.JsonPropertyAccessor$ArrayNodeAsList"),
-				MemberCategory.INVOKE_PUBLIC_METHODS);
-	}
 
 }

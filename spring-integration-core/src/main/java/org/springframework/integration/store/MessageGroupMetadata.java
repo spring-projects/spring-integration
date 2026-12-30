@@ -13,7 +13,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.UUID;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
+
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.messaging.Message;
@@ -52,7 +52,6 @@ public class MessageGroupMetadata implements Serializable {
 		this.messageIds = new LinkedList<>();
 	}
 
-	@JsonCreator
 	private MessageGroupMetadata(List<UUID> messageIds) {
 		this.messageIds = messageIds;
 	}
