@@ -13,6 +13,8 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.integration.test.util.TestUtils;
 
@@ -26,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
  * @author Sergey Bogatyrev
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author DaZuiZui
  *
  * @since 2.2
  *
@@ -306,6 +309,26 @@ public class SimplePoolTests {
 		assertThat(pool.getAllocatedCount()).isEqualTo(5);
 		assertThat(pool.getIdleCount()).isEqualTo(5);
 		assertThat(pool.getActiveCount()).isEqualTo(0);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 1, 3, 4 })
+	void testResizeWhileShrinkIsPending(int targetSize) {
+		SimplePool<String> pool = stringPool(4, new HashSet<>(), new AtomicBoolean());
+		pool.setWaitTimeout(0);
+		List<String> items = List.of(pool.getItem(), pool.getItem(), pool.getItem(), pool.getItem());
+
+		pool.setPoolSize(1);
+		pool.setPoolSize(targetSize);
+		items.forEach(pool::releaseItem);
+
+		assertThat(pool.getPoolSize()).isEqualTo(targetSize);
+		assertThat(pool.getIdleCount()).isEqualTo(targetSize);
+		for (int i = 0; i < targetSize; i++) {
+			pool.getItem();
+		}
+		assertThatExceptionOfType(PoolItemNotAvailableException.class)
+				.isThrownBy(pool::getItem);
 	}
 
 	@Test
