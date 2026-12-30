@@ -26,14 +26,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junitpioneer.jupiter.DefaultLocale;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import org.springframework.expression.common.LiteralExpression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.integration.StaticMessageHeaderAccessor;
 import org.springframework.integration.file.FileHeaders;
 import org.springframework.integration.file.filters.AbstractSimplePatternFileListFilter;
 import org.springframework.integration.file.remote.AbstractFileInfo;
 import org.springframework.integration.file.remote.RemoteFileTemplate;
 import org.springframework.integration.file.remote.handler.FileTransferringMessageHandler;
+import org.springframework.integration.file.remote.session.CachingSessionFactory;
 import org.springframework.integration.file.remote.session.Session;
 import org.springframework.integration.file.remote.session.SessionFactory;
 import org.springframework.integration.file.support.FileExistsMode;
@@ -53,7 +56,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1214,6 +1220,55 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 				.isInstanceOf(InvalidPathException.class)
 				.withMessageStartingWith("The provided directory cannot be traversal path");
 		assertThat(escapedFile).doesNotExist();
+	}
+
+	@Test
+	void getStreamReturnsSessionToCacheOnUncheckedReadFailure() throws IOException {
+		Session<TestLsEntry> session = mock();
+		when(session.isOpen()).thenReturn(true);
+		IllegalStateException failure = new IllegalStateException("Read failed");
+		InputStream stream = mock();
+		when(session.readRaw("inbox/invoice.csv")).thenThrow(failure).thenReturn(stream);
+		CachingSessionFactory<TestLsEntry> sessionFactory = new CachingSessionFactory<>(() -> session, 1);
+		sessionFactory.setSessionWaitTimeout(0);
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "get", "payload");
+		gw.setOptions("-stream");
+		gw.afterPropertiesSet();
+		Message<String> request = new GenericMessage<>("inbox/invoice.csv");
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> gw.handleRequestMessage(request))
+				.isSameAs(failure);
+		MessageBuilder<?> out = (MessageBuilder<?>) gw.handleRequestMessage(request);
+		assertThat(out).isNotNull();
+		assertThat(out.getPayload()).isSameAs(stream);
+		verify(stream, never()).close();
+		StaticMessageHeaderAccessor.getCloseableResource(out.build()).close();
+		sessionFactory.destroy();
+	}
+
+	@Test
+	void getStreamClosesStreamBeforeSessionOnHeaderFailure() throws IOException {
+		SessionFactory<TestLsEntry> sessionFactory = mock();
+		Session<TestLsEntry> session = mock();
+		when(sessionFactory.getSession()).thenReturn(session);
+		InputStream stream = mock();
+		when(session.readRaw("inbox/invoice.csv")).thenReturn(stream);
+		IllegalStateException failure = new IllegalStateException("Host lookup failed");
+		when(session.getHostPort()).thenThrow(failure);
+		IOException closeFailure = new IOException("Stream close failed");
+		doThrow(closeFailure).when(stream).close();
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "get", "payload");
+		gw.setOptions("-stream");
+		gw.afterPropertiesSet();
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("inbox/invoice.csv")))
+				.isSameAs(failure);
+		InOrder order = inOrder(stream, session);
+		order.verify(stream).close();
+		order.verify(session).close();
+		assertThat(failure.getSuppressed()).containsExactly(closeFailure);
 	}
 
 	private static TestRemoteFileOutboundGateway createGateway(SessionFactory sessionFactory, File localDirectoryRoot) {
