@@ -1,5 +1,6 @@
 /*
- * Copyright 2013-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.file.remote;
@@ -52,6 +53,7 @@ import org.springframework.util.StringUtils;
  * @author Artem Bilan
  * @author Alen Turkovic
  * @author Jooyoung Pyoung
+ * @author WooSeung Kim
  *
  * @since 3.0
  *
@@ -332,7 +334,7 @@ public class RemoteFileTemplate<F> implements RemoteFileOperations<F>, Initializ
 				}
 			}
 			String temporaryRemoteDirectory = remoteDirectory;
-			if (this.temporaryDirectoryExpressionProcessor != null) {
+			if (this.temporaryDirectoryExpressionProcessor != null && !FileExistsMode.APPEND.equals(mode)) {
 				temporaryRemoteDirectory = this.temporaryDirectoryExpressionProcessor.processMessage(message);
 			}
 			fileName = this.fileNameGenerator.generateFileName(message);
@@ -592,7 +594,8 @@ public class RemoteFileTemplate<F> implements RemoteFileOperations<F>, Initializ
 			session.write(stream, tempFilePath);
 		}
 		else if (FileExistsMode.APPEND.equals(mode)) {
-			session.append(stream, tempFilePath);
+			session.append(stream, remoteFilePath);
+			rename = false;
 		}
 		else {
 			if (session.exists(remoteFilePath)) {

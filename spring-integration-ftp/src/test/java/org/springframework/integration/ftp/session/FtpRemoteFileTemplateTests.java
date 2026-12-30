@@ -1,5 +1,6 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.ftp.session;
@@ -148,6 +149,21 @@ public class FtpRemoteFileTemplateTests extends FtpTestSupport implements TestAp
 				.isSameAs(TestUtils.getPropertyValue(session, "targetSession"));
 
 		newSession.close();
+	}
+
+	@Test
+	public void renameKeepsTargetOnFailureAndReplacesItOnSuccess() throws IOException {
+		File source = new File(getSourceRemoteDirectory(), "ftpSource2.txt");
+		File target = new File(getSourceRemoteDirectory(), "subFtpSource/subFtpSource1.txt");
+		try (Session<FTPFile> session = this.sessionFactory.getSession()) {
+			assertThatExceptionOfType(IOException.class)
+					.isThrownBy(() -> session.rename("ftpSource/noSuchFile.txt", "ftpSource/ftpSource2.txt"));
+			assertThat(source).hasContent("source2");
+
+			session.rename("ftpSource/ftpSource2.txt", "ftpSource/subFtpSource/subFtpSource1.txt");
+		}
+		assertThat(source).doesNotExist();
+		assertThat(target).hasContent("source2");
 	}
 
 	@Configuration

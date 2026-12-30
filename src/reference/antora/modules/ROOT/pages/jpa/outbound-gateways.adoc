@@ -140,7 +140,7 @@ public class JpaJavaApplication {
     }
 
     @Bean
-    @ServiceActivator(channel = "jpaUpdateChannel")
+    @ServiceActivator(inputChannel = "jpaUpdateChannel")
     public MessageHandler jpaOutbound() {
         JpaOutboundGateway adapter =
                new JpaOutboundGateway(new JpaExecutor(this.entityManagerFactory));
@@ -256,14 +256,14 @@ public class JpaJavaApplication {
     @Bean
     public JpaExecutor jpaExecutor() {
         JpaExecutor executor = new JpaExecutor(this.entityManagerFactory);
-        jpaExecutor.setJpaQuery("from Student s where s.id = :id");
+        executor.setJpaQuery("from Student s where s.id = :id");
         executor.setJpaParameters(Collections.singletonList(new JpaParameter("id", null, "payload")));
-        jpaExecutor.setExpectSingleResult(true);
+        executor.setExpectSingleResult(true);
         return executor;
     }
 
     @Bean
-    @ServiceActivator(channel = "jpaRetrievingChannel")
+    @ServiceActivator(inputChannel = "jpaRetrievingChannel")
     public MessageHandler jpaOutbound() {
         JpaOutboundGateway adapter = new JpaOutboundGateway(jpaExecutor());
         adapter.setOutputChannelName("retrieveResults");
@@ -420,7 +420,7 @@ The following example uses a retrieving outbound gateway and JPQL to retrieve (s
     entity-manager="em">
     <int-jpa:parameter name="firstName" expression="payload"/>
     <int-jpa:parameter name="lastName" expression="headers['lastName']"/>
-</int-jpa:outbound-gateway>
+</int-jpa:retrieving-outbound-gateway>
 ----
 
 [[retrieving-an-entity-by-using-id-expression]]
@@ -453,7 +453,7 @@ The difference is that the `named-query` attribute is used instead, as the follo
     entity-manager="em">
     <int-jpa:parameter name="lastName" expression="payload"/>
     <int-jpa:parameter name="rollNumber" expression="headers['rollNumber']"/>
-</int-jpa:outbound-gateway>
+</int-jpa:updating-outbound-gateway>
 ----
 
 NOTE: You can find a complete sample application that uses Spring Integration's JPA adapter https://github.com/spring-projects/spring-integration-samples/tree/main/basic/jpa[here].

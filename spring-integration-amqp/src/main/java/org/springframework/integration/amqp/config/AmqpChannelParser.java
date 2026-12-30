@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.amqp.config;
@@ -19,6 +20,7 @@ import org.springframework.util.StringUtils;
  * @author Mark Fisher
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -57,7 +59,7 @@ public class AmqpChannelParser extends AbstractChannelParser {
 				"recovery-interval",
 				"missing-queues-fatal",
 				"shutdown-timeout",
-				"tx-size",
+				"batch-size",
 				"default-delivery-mode",
 				"extract-payload",
 				"headers-last"
@@ -97,8 +99,8 @@ public class AmqpChannelParser extends AbstractChannelParser {
 				parserContext.getReaderContext()
 						.error("'consumers-per-queue' and 'concurrent-consumers' are mutually exclusive", element);
 			}
-			if (StringUtils.hasText(element.getAttribute("tx-size"))) {
-				parserContext.getReaderContext().error("'tx-size' is not allowed with 'consumers-per-queue'", element);
+			if (StringUtils.hasText(element.getAttribute("batch-size"))) {
+				parserContext.getReaderContext().error("'batch-size' is not allowed with 'consumers-per-queue'", element);
 			}
 			if (StringUtils.hasText(element.getAttribute("receive-timeout"))) {
 				parserContext.getReaderContext()

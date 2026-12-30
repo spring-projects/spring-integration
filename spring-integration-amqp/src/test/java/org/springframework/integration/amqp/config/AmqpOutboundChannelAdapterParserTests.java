@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.amqp.config;
@@ -109,6 +110,8 @@ public class AmqpOutboundChannelAdapterParserTests {
 		assertThat(TestUtils.<Boolean>getPropertyValue(endpoint, "lazyConnect")).isFalse();
 		assertThat(TestUtils.<Expression>getPropertyValue(endpoint, "delayExpression")
 				.getExpressionString()).isEqualTo("42");
+		assertThat(TestUtils.<Expression>getPropertyValue(endpoint, "deliveryTimeExpression")
+				.getExpressionString()).isEqualTo("1234");
 		assertThat(TestUtils.<Boolean>getPropertyValue(endpoint, "headersMappedLast")).isFalse();
 
 		Field amqpTemplateField = ReflectionUtils.findField(AmqpOutboundEndpoint.class, "rabbitTemplate");

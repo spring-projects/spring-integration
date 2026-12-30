@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.gateway;
@@ -18,6 +19,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -71,6 +73,7 @@ import org.springframework.integration.test.util.TestUtils;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.PollableChannel;
 import org.springframework.messaging.SubscribableChannel;
@@ -98,6 +101,8 @@ import static org.mockito.Mockito.verify;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Jiandong Ma
+ * @author WooSeung Kim
  */
 @SpringJUnitConfig(classes = GatewayInterfaceTests.TestConfig.class)
 @DirtiesContext
@@ -152,7 +157,19 @@ public class GatewayInterfaceTests {
 	private MessageChannel errorChannel;
 
 	@Autowired
+	private QueueChannel noErrorChannelRequests;
+
+	@Autowired
 	private IgnoredHeaderGateway ignoredHeaderGateway;
+
+	@Autowired
+	private NoErrorChannelGateway noErrorChannelGateway;
+
+	@Autowired
+	private QueueChannel payloadExpressionRequests;
+
+	@Autowired
+	private PayloadExpressionGateway payloadExpressionGateway;
 
 	@Autowired(required = false)
 	private NotActivatedByProfileGateway notActivatedByProfileGateway;
@@ -508,6 +525,26 @@ public class GatewayInterfaceTests {
 	}
 
 	@Test
+	public void testNoErrorChannelHeader() {
+		this.noErrorChannelGateway.send("payload");
+
+		Message<?> message = this.noErrorChannelRequests.receive(0);
+
+		assertThat(message)
+				.extracting(Message::getHeaders).asInstanceOf(InstanceOfAssertFactories.MAP)
+				.doesNotContainKey(MessageHeaders.ERROR_CHANNEL);
+	}
+
+	@Test
+	void methodPayloadExpressionOverridesDefault() {
+		this.payloadExpressionGateway.sendFirst("first", "second");
+		this.payloadExpressionGateway.sendSecond("first", "second");
+
+		assertThat(this.payloadExpressionRequests.receive(0)).extracting(Message::getPayload).isEqualTo("first");
+		assertThat(this.payloadExpressionRequests.receive(0)).extracting(Message::getPayload).isEqualTo("second");
+	}
+
+	@Test
 	public void testGatewayWithNoArgsMethod() {
 		ConfigurableApplicationContext ac =
 				new ClassPathXmlApplicationContext("GatewayInterfaceTests-context.xml", getClass());
@@ -671,6 +708,16 @@ public class GatewayInterfaceTests {
 		}
 
 		@Bean
+		public QueueChannel noErrorChannelRequests() {
+			return new QueueChannel();
+		}
+
+		@Bean
+		QueueChannel payloadExpressionRequests() {
+			return new QueueChannel();
+		}
+
+		@Bean
 		@BridgeTo
 		public MessageChannel gatewayThreadChannel() {
 			DirectChannel channel = new DirectChannel();
@@ -795,6 +842,25 @@ public class GatewayInterfaceTests {
 	public interface IgnoredHeaderGateway {
 
 		void service(String payload, @Header(IGNORE_HEADER) String myHeader);
+
+	}
+
+	@MessagingGateway(defaultRequestChannel = "noErrorChannelRequests")
+	@TestMessagingGateway
+	public interface NoErrorChannelGateway {
+
+		void send(String payload);
+
+	}
+
+	@MessagingGateway(defaultRequestChannel = "payloadExpressionRequests", defaultPayloadExpression = "args[0]")
+	@TestMessagingGateway
+	interface PayloadExpressionGateway {
+
+		void sendFirst(String first, String second);
+
+		@Gateway(payloadExpression = "args[1]")
+		void sendSecond(String first, String second);
 
 	}
 

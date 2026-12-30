@@ -1,5 +1,6 @@
 /*
- * Copyright 2018-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.kafka.dsl;
@@ -26,6 +27,7 @@ import org.springframework.kafka.support.TopicPartitionOffset;
  *
  * @author Artem Bilan
  * @author Gary Russell
+ * @author Ngoc Nhan
  *
  * @since 5.4
  */
@@ -89,7 +91,7 @@ public class KafkaMessageListenerContainerSpec<K, V>
 	 * <li>BATCH: Ack after each batch of records received from the consumer has been
 	 * passed to the listener</li>
 	 * <li>TIME: Ack after this number of milliseconds; (should be greater than
-	 * {@code #setPollTimeout(long) pollTimeout}.</li>
+	 * {@code #setPollTimeout(long) pollTimeout}).</li>
 	 * <li>COUNT: Ack after at least this number of records have been received</li>
 	 * <li>MANUAL: Listener is responsible for acking - use a
 	 * {@link org.springframework.kafka.listener.AcknowledgingMessageListener}.

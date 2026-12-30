@@ -1,5 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.config.xml;
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Karol Dowbecki
+ * @author Noé Guenego
  *
  * @since 2.2
  *
@@ -44,7 +46,7 @@ public class SyslogTransformerParserTests {
 		assertThat(map.get(SyslogToMapTransformer.FACILITY)).isEqualTo(19);
 		assertThat(map.get(SyslogToMapTransformer.SEVERITY)).isEqualTo(5);
 		Object date = map.get(SyslogToMapTransformer.TIMESTAMP);
-		assertThat(date instanceof Date || date instanceof String).isTrue();
+		assertThat(date).isInstanceOf(Date.class);
 		assertThat(map.get(SyslogToMapTransformer.HOST)).isEqualTo("WEBERN");
 		assertThat(map.get(SyslogToMapTransformer.TAG)).isEqualTo("TESTING");
 		assertThat(map.get(SyslogToMapTransformer.MESSAGE)).isEqualTo("[70729]: TEST SYSLOG MESSAGE");

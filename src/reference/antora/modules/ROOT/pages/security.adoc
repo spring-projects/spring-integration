@@ -145,6 +145,47 @@ In the example above only values starting with `test` would be accepted for `Mqt
 And those with `malicious` sub-string (even if they start with `test`) won't be accepted.
 See `AllowListMessageHeaderSelector` Javadocs for more information.
 
+The same care applies to the data used as a correlation key.
+A correlation key taken from an untrusted source lets a client control how much state correlating endpoints, such as the aggregator and resequencer, retain.
+See xref:aggregator.adoc#untrusted-correlation-keys[Untrusted Correlation Keys] for more information.
+
+[[java-deserialization]]
+=== Java Deserialization
+
+Components that read Java-serialized data, such as the `PayloadDeserializingTransformer`, the `JdbcMessageStore`, the `JdbcChannelMessageStore`, the MongoDB message stores and the `SerializingHttpMessageConverter`, deserialize through an `AllowListDeserializingConverter`.
+Starting with version 7.2, the converter allows only the framework and JDK types listed in `AllowListDeserializingConverter.DEFAULT_ALLOWED_PATTERNS`, instead of all classes when no patterns are configured.
+The list names each class explicitly; for example, `Number` subclasses are not allowed implicitly, only the listed number types are.
+Primitives, `String` and arrays of allowed types are always allowed.
+Common JDK exceptions, such as `IllegalStateException`, `IllegalArgumentException` and `IOException`, are included, so an `ErrorMessage` whose cause is one of them can still be deserialized.
+
+IMPORTANT: Applications that deserialize their own types (payloads, header values or custom exception types in stored `ErrorMessage` instances), including messages already in a store, get a `SecurityException` on read until those types are allowed.
+
+Use `addAllowedPatterns()` to allow your own types in addition to the defaults, for example:
+
+[source, java]
+----
+JdbcMessageStore store = new JdbcMessageStore(dataSource);
+store.addAllowedPatterns("com.example.model.*");
+----
+
+A pattern is either a fully qualified class name or a name with a `pass:[*]` wildcard at the beginning or at the end (for example, `pass:[com.example.model.*]` or `pass:[*.OrderDto]`).
+Use `setAllowedPatterns()` to replace the defaults with your own list.
+The `"*"` pattern allows all classes; use it only when all sources are trusted.
+
+[[xml-payloads]]
+=== XML Payloads
+
+The XPath-based components (router, splitter, transformer, header enricher and filter) convert a `javax.xml.transform.Source` payload with the `DefaultXmlPayloadConverter` by default.
+A `Source` that only carries a system ID, such as `new StreamSource(uri)`, is resolved from that URI, so the application must not build it from untrusted data.
+A `StAXSource` wraps a reader that the application has already created, so the `DefaultXmlPayloadConverter` cannot change how that reader parses its input.
+DTD processing and external entity resolution are controlled by the `XMLInputFactory` that created the reader: for untrusted input, create the reader from a factory with `XMLInputFactory.SUPPORT_DTD` and `XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES` set to `false`.
+A `StAXSource` can be converted only once, because the conversion consumes its reader; to evaluate several XPath expressions on the same payload (for example, in an XPath header enricher), convert the payload to a `Document` first.
+See xref:xml/xpath-routing.adoc#xpath-routing-converter[XML Payload Converter] for more information.
+
+NOTE: The headers matched by the `xslt-param-headers` of an XSLT transformer are passed to the stylesheet as XSLT parameters.
+Map only headers from trusted sources or validate their values before the transformer.
+See xref:xml/transformation.adoc#xslt-stylesheet-uri-access[Stylesheet URI Access] for more information.
+
 [[sensitive-metadata]]
 === Sensitive Metadata
 
@@ -160,6 +201,19 @@ The mentioned above validation and filtering might be applied to them before the
  * `avro_type`
  * `proto_type`
 
+NOTE: The `delayExpression` of the `DelayHandler` is also sensitive when it reads message data, such as a header mapped from an inbound request.
+The evaluated delay determines how long the message is held in the delayer's `MessageStore`, and the `DelayHandler` has no setting to limit it.
+Validate the value before the delayer, or limit it in the expression itself; see xref:delayer.adoc#delayer-namespace[Configuring a Delayer] for more information.
+
+- `spring-integration-camel`
+ * `Camel*`
+ * `org.apache.camel.*`
+
+NOTE: Unlike the other entries in this list, these are name patterns for header namespaces owned by Apache Camel, not individual Spring Integration headers.
+Apache Camel components treat headers in these namespaces, such as `CamelFileName`, `CamelHttpUri` or `CamelSqlQuery`, as control inputs that can override the endpoint configuration.
+The `CamelMessageHandler` maps all message headers into the Apache Camel message by default.
+See xref:camel.adoc#camel-channel-adapter[Outbound Channel Adapter for Apache Camel] for how to exclude them.
+
 - `spring-integration-file`
  * `file_name`
  * `file_originalFile`
@@ -170,11 +224,17 @@ The mentioned above validation and filtering might be applied to them before the
 
 NOTE: The following setting in `FileWritingMessageHandler` is also sensitive: `destinationDirectoryExpression`.
 
+- `spring-integration-hazelcast`
+ * `hazelcast_cacheName`
+
 - `spring-integration-ip`
  * `ip_ackTo`
 
 - `spring-integration-jdbc`
  * `stored_procedure_expression`
+
+- `spring-integration-jms`
+ * `jms_correlationId`
 
 - `spring-integration-jmx`
  * `jmx_objectName`
@@ -190,6 +250,11 @@ NOTE: The following setting in `FileWritingMessageHandler` is also sensitive: `d
 
 - `spring-integration-mqtt`
  * `mqtt_topic`
+
+- `spring-integration-r2dbc`
+
+NOTE: The R2DBC module does not use any sensitive headers, but the following settings in `R2dbcMessageHandler` are sensitive when derived from message data, because SQL identifiers are rendered into the SQL statement as is: `tableNameExpression`, the keys of the `valuesExpression` map, and the column names in a `Criteria` produced by `criteriaExpression`.
+See xref:r2dbc.adoc#r2dbc-outbound-channel-adapter[R2DBC Outbound Channel Adapter] for more information.
 
 - `spring-integration-redis`
  * `redis_key`

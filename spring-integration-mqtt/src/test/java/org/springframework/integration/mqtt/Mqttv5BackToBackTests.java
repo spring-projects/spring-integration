@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -48,12 +49,14 @@ import static org.awaitility.Awaitility.await;
  * @author Mikhail Polivakha
  * @author Glenn Renfro
  * @author Goutam Adwant
+ * @author Jaehong Park
  *
  * @since 5.5.5
  *
  */
 @SpringJUnitConfig
 @DirtiesContext
+@SuppressWarnings("removal")
 public class Mqttv5BackToBackTests implements MosquittoContainerTest {
 
 	private static final long QUIESCENT_TIMEOUT = 1;
@@ -94,7 +97,7 @@ public class Mqttv5BackToBackTests implements MosquittoContainerTest {
 		this.mqttOutFlowInput.send(
 				MessageBuilder.withPayload(testPayload)
 						.setHeader(MqttHeaders.TOPIC, "siTest")
-						.setHeader("foo", "bar")
+						.setHeader("test", "value")
 						.setHeader(MessageHeaders.CONTENT_TYPE, "text/plain")
 						.build());
 
@@ -103,7 +106,7 @@ public class Mqttv5BackToBackTests implements MosquittoContainerTest {
 		assertThat(receive).isNotNull();
 		assertThat(receive.getPayload()).isEqualTo(testPayload);
 		assertThat(receive.getHeaders())
-				.containsEntry("foo", "bar")
+				.containsEntry("test", "value")
 				.containsEntry(MessageHeaders.CONTENT_TYPE, "text/plain")
 				.containsKey(IntegrationMessageHeaderAccessor.ACKNOWLEDGMENT_CALLBACK);
 
@@ -191,7 +194,7 @@ public class Mqttv5BackToBackTests implements MosquittoContainerTest {
 			Mqttv5PahoMessageHandler messageHandler =
 					new Mqttv5PahoMessageHandler(MosquittoContainerTest.mqttUrl(), "mqttv5SIout");
 			MqttHeaderMapper mqttHeaderMapper = new MqttHeaderMapper();
-			mqttHeaderMapper.setOutboundHeaderNames("foo", MessageHeaders.CONTENT_TYPE);
+			mqttHeaderMapper.setOutboundHeaderNames("test", MessageHeaders.CONTENT_TYPE);
 			messageHandler.setHeaderMapper(mqttHeaderMapper);
 			messageHandler.setAsync(true);
 			messageHandler.setAsyncEvents(true);
@@ -213,6 +216,9 @@ public class Mqttv5BackToBackTests implements MosquittoContainerTest {
 			messageProducer.setDisconnectCompletionTimeout(DISCONNECT_COMPLETION_TIMEOUT);
 			messageProducer.setMessageConverter(mqttBytesToStringConverter());
 			messageProducer.setManualAcks(true);
+			MqttHeaderMapper mqttHeaderMapper = new MqttHeaderMapper();
+			mqttHeaderMapper.setInboundHeaderNames("test");
+			messageProducer.setHeaderMapper(mqttHeaderMapper);
 
 			return IntegrationFlow.from(messageProducer)
 					.channel(c -> c.queue("fromMqttChannel"))

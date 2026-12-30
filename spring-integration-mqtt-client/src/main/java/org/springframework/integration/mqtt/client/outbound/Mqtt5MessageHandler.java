@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.client.outbound;
@@ -30,6 +31,7 @@ import org.springframework.util.ObjectUtils;
  *
  * @author Jiandong Ma
  * @author Artem Bilan
+ * @author Kanaiya Thacker
  *
  * @since 7.2
  */
@@ -214,7 +216,8 @@ public class Mqtt5MessageHandler extends AbstractMqttMessageHandler<Mqtt5Client>
 					.publish(mqtt5Publish)
 					.whenComplete((mqtt5PublishResult, throwable) -> {
 						if (throwable != null) {
-							sendFailedDeliveryEvent(mqtt5PublishResult, throwable);
+							// The result is always null on failure, so report the message which has failed.
+							sendFailedDeliveryEvent(mqtt5Publish, throwable);
 						}
 						else {
 							sendDeliveryCompleteEvent(mqtt5PublishResult);

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.amqp.config;
@@ -88,6 +89,8 @@ public class AmqpOutboundGatewayParserTests {
 		assertThat(TestUtils.<Boolean>getPropertyValue(gateway, "lazyConnect")).isTrue();
 		assertThat(TestUtils.<Expression>getPropertyValue(gateway, "delayExpression")
 				.getExpressionString()).isEqualTo("42");
+		assertThat(TestUtils.<Expression>getPropertyValue(gateway, "deliveryTimeExpression")
+				.getExpressionString()).isEqualTo("1234");
 	}
 
 	@Test

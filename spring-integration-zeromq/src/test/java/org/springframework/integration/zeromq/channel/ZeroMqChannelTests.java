@@ -1,5 +1,6 @@
 /*
- * Copyright 2020-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.zeromq.channel;
@@ -252,7 +253,8 @@ public class ZeroMqChannelTests implements TestApplicationContextAware {
 
 	@Test
 	void testPubSubWithCurve() throws InterruptedException {
-		new ZAuth(Z_CONTEXT).configureCurve(ZAuth.CURVE_ALLOW_ANY);
+		ZAuth zAuth = new ZAuth(Z_CONTEXT);
+		zAuth.configureCurve(ZAuth.CURVE_ALLOW_ANY);
 
 		ZMQ.Curve.KeyPair frontendKeyPair = ZMQ.Curve.generateKeyPair();
 		ZMQ.Curve.KeyPair backendKeyPair = ZMQ.Curve.generateKeyPair();
@@ -316,6 +318,8 @@ public class ZeroMqChannelTests implements TestApplicationContextAware {
 		channel.destroy();
 		proxy.stop();
 		proxy.destroy();
+		// Stop the ZAuth actor thread before the shared ZContext is terminated in tearDown()
+		zAuth.close();
 	}
 
 }

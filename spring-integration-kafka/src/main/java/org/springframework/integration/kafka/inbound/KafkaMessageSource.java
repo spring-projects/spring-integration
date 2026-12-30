@@ -1,5 +1,6 @@
 /*
- * Copyright 2018-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.kafka.inbound;
@@ -96,6 +97,8 @@ import org.springframework.util.StringUtils;
  * @author Christian Tzolov
  * @author Ngoc Nhan
  * @author Jooyoung Pyoung
+ * @author Fernando Blanch Calvete
+ * @author Glenn Renfro
  *
  * @since 5.4
  *
@@ -692,6 +695,8 @@ public class KafkaMessageSource<K, V> extends AbstractMessageSource<Object>
 		if (suppliedConsumerFactory.getValueDeserializer() != null) {
 			fixedConsumerFactory.setValueDeserializer(suppliedConsumerFactory.getValueDeserializer());
 		}
+		suppliedConsumerFactory.getListeners().forEach(fixedConsumerFactory::addListener);
+		suppliedConsumerFactory.getPostProcessors().forEach(fixedConsumerFactory::addPostProcessor);
 		return fixedConsumerFactory;
 	}
 
@@ -824,26 +829,42 @@ public class KafkaMessageSource<K, V> extends AbstractMessageSource<Object>
 			if (this.acknowledged) {
 				throw new IllegalStateException("Already acknowledged");
 			}
-			synchronized (this.ackInfo.getConsumerMonitor()) {
+			Object consumerMonitor = this.ackInfo.getConsumerMonitor();
+			if (consumerMonitor instanceof Lock lock) {
+				lock.lock();
 				try {
-					ConsumerRecord<K, V> record = this.ackInfo.getRecord();
-					switch (status) {
-						case ACCEPT, REJECT -> commitIfPossible(record);
-						case REQUEUE -> rollback(record);
-						default -> {
-						}
-					}
-				}
-				catch (WakeupException e) {
-					throw new IllegalStateException(e);
+					doAcknowledge(status);
 				}
 				finally {
-					this.acknowledged = true;
-					if (!this.ackInfo.isAckDeferred()) {
-						var inflight = this.ackInfo.getOffsets().get(this.ackInfo.getTopicPartition());
-						Assert.state(inflight != null, "'inflight' must not be null");
-						inflight.remove(this.ackInfo);
+					lock.unlock();
+				}
+			}
+			else {
+				synchronized (consumerMonitor) {
+					doAcknowledge(status);
+				}
+			}
+		}
+
+		private void doAcknowledge(Status status) {
+			try {
+				ConsumerRecord<K, V> record = this.ackInfo.getRecord();
+				switch (status) {
+					case ACCEPT, REJECT -> commitIfPossible(record);
+					case REQUEUE -> rollback(record);
+					default -> {
 					}
+				}
+			}
+			catch (WakeupException e) {
+				throw new IllegalStateException(e);
+			}
+			finally {
+				this.acknowledged = true;
+				if (!this.ackInfo.isAckDeferred()) {
+					var inflight = this.ackInfo.getOffsets().get(this.ackInfo.getTopicPartition());
+					Assert.state(inflight != null, "'inflight' must not be null");
+					inflight.remove(this.ackInfo);
 				}
 			}
 		}
@@ -852,7 +873,7 @@ public class KafkaMessageSource<K, V> extends AbstractMessageSource<Object>
 			Assert.state(this.ackInfo.getConsumer() != null, "'consumer' must not be null");
 			this.ackInfo.getConsumer().seek(this.ackInfo.getTopicPartition(), record.offset());
 			Set<KafkaAckInfo<K, V>> inflight = this.ackInfo.getOffsets().get(this.ackInfo.getTopicPartition());
-			Assert.state(inflight != null, "'infligt' must not be null");
+			Assert.state(inflight != null, "'inflight' must not be null");
 			synchronized (inflight) {
 				if (inflight.size() > 1) {
 					List<Long> rewound =
@@ -1049,6 +1070,14 @@ public class KafkaMessageSource<K, V> extends AbstractMessageSource<Object>
 	 */
 	public interface KafkaAckInfo<K, V> extends Comparable<KafkaAckInfo<K, V>> {
 
+		/**
+		 * Return the monitor that must be held while using the {@link Consumer},
+		 * since the {@link Consumer} is not thread-safe.
+		 * If the monitor is a {@link Lock}, hold it with {@link Lock#lock()} and {@link Lock#unlock()}:
+		 * a {@code synchronized} block on a {@link Lock} instance does not acquire that lock.
+		 * Otherwise, hold it with a {@code synchronized} block.
+		 * @return the consumer monitor.
+		 */
 		Object getConsumerMonitor();
 
 		@Nullable

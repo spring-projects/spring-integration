@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.http.inbound;
@@ -51,6 +52,7 @@ import org.springframework.web.HttpRequestHandler;
  * @author Oleg Zhurakousky
  * @author Artem Bilan
  * @author Gary Russell
+ * @author Glenn Renfro
  *
  * @since 2.0
  */
@@ -86,10 +88,21 @@ public class HttpRequestHandlingMessagingGateway extends HttpRequestHandlingEndp
 	public final void handleRequest(HttpServletRequest servletRequest, HttpServletResponse servletResponse)
 			throws IOException {
 
+		ServletServerHttpRequest request = prepareRequest(servletRequest);
+		try {
+			handlePreparedRequest(servletRequest, request, servletResponse);
+		}
+		finally {
+			cleanupSelfResolvedMultipart(servletRequest, request);
+		}
+	}
+
+	private void handlePreparedRequest(HttpServletRequest servletRequest, ServletServerHttpRequest request,
+			HttpServletResponse servletResponse) throws IOException {
+
 		Object responseContent = null;
 		Message<?> responseMessage;
 
-		ServletServerHttpRequest request = prepareRequest(servletRequest);
 		ServletServerHttpResponse response = new ServletServerHttpResponse(servletResponse);
 
 		RequestEntity<Object> httpEntity = prepareRequestEntity(request);

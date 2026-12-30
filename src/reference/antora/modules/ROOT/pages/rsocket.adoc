@@ -36,6 +36,7 @@ The `ServerRSocketConnector` exposes a listener on the host and port according t
 An internal `RSocketServer` instance can be customized with the `setServerConfigurer()`, as well as other options that can be configured, e.g. `RSocketStrategies` and `MimeType` for payload data and headers metadata.
 When a `setupRoute` is provided from the client requester (see `ClientRSocketConnector` below), a connected client is stored as a `RSocketRequester` under the key determined by the `clientRSocketKeyStrategy` `BiFunction<Map<String, Object>, DataBuffer, Object>`.
 By default, connection data is used for the key as a converted value to string with UTF-8 charset.
+When a client connection is closed, its `RSocketRequester` is removed from this registry.
 Such an `RSocketRequester` registry can be used in the application logic to determine a particular client connection for interaction with it, or for publishing the same message to all connected clients.
 When a connection is established from the client, an `RSocketConnectedEvent` is emitted from the `ServerRSocketConnector`.
 This is similar to what is provided by the `@ConnectMapping` annotation in Spring Messaging module.

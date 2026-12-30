@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.feed.inbound;
@@ -31,6 +32,7 @@ import org.springframework.messaging.Message;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 
 /**
  * @author Oleg Zhurakousky
@@ -39,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * @author Aaron Loes
  * @author Artem Bilan
  * @author Jialin Chen
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -88,6 +91,15 @@ public class FeedEntryMessageSourceTests implements TestApplicationContextAware 
 		feedEntrySource.setBeanFactory(TEST_INTEGRATION_CONTEXT);
 		feedEntrySource.afterPropertiesSet();
 		assertThat(feedEntrySource.receive()).isNull();
+	}
+
+	@Test
+	void testDestroy() {
+		ClassPathResource resource = new ClassPathResource("org/springframework/integration/feed/sample.rss");
+		FeedEntryMessageSource source = new FeedEntryMessageSource(resource, "key");
+		source.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		source.afterPropertiesSet();
+		assertThatNoException().isThrownBy(source::destroy);
 	}
 
 	@Test

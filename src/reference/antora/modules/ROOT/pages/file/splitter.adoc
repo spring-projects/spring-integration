@@ -126,7 +126,7 @@ See also `markers-json` (the next attribute).
 The default is `true`, unless `markers` is `true`.
 When `true` and `markers` is `true`, the markers are included in the sequencing.
 When `true` and `iterator` is `true`, the `sequenceSize` header is set to `0`, because the size is unknown.
-<6> Set to `true` to cause a `RequiresReplyException` to be thrown if there are no lines in the file.
+<6> Set to `true` to cause a `ReplyRequiredException` to be thrown if there are no lines in the file.
 The default is `false`.
 <7> Set the charset name to be used when reading text data into `String` payloads.
 The default is the platform charset.

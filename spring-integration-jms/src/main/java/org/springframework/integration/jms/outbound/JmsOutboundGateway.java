@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jms.outbound;
@@ -939,7 +940,8 @@ public class JmsOutboundGateway extends AbstractReplyProducingMessageHandler
 				}
 			}
 			else {
-				messageSelector = "JMSCorrelationID = '" + jmsRequest.getJMSCorrelationID() + "'";
+				messageSelector =
+						"JMSCorrelationID = '" + jmsRequest.getJMSCorrelationID().replaceAll("'", "''") + "'";
 			}
 
 			sendRequestMessage(jmsRequest, messageProducer, priority);

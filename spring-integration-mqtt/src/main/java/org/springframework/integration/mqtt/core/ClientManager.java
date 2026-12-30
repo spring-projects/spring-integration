@@ -1,5 +1,6 @@
 /*
- * Copyright 2022-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.core;
@@ -20,9 +21,13 @@ import org.springframework.context.SmartLifecycle;
  * @author Artem Bilan
  * @author Jiri Soucek
  * @author Jiandong Ma
+ * @author Jaehong Park
  *
  * @since 6.0
+ * @deprecated since 7.2 in favor of the {@code spring-integration-mqtt-client} module.
  */
+@Deprecated(since = "7.2", forRemoval = true)
+@SuppressWarnings("removal")
 public interface ClientManager<T, C> extends SmartLifecycle, MqttComponent<C> {
 
 	/**

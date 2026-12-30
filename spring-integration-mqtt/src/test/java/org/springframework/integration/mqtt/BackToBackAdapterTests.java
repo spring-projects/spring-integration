@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -52,12 +53,14 @@ import static org.mockito.Mockito.mock;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Jaehong Park
  *
  * @since 4.0
  *
  */
 @SpringJUnitConfig
 @DirtiesContext
+@SuppressWarnings("removal")
 public class BackToBackAdapterTests implements MosquittoContainerTest {
 
 	private static final long QUIESCENT_TIMEOUT = 1;
@@ -127,7 +130,7 @@ public class BackToBackAdapterTests implements MosquittoContainerTest {
 		adapter.setDefaultTopic("mqtt-foo");
 		adapter.setBeanFactory(mock(BeanFactory.class));
 		EmbeddedHeadersJsonMessageMapper mapper = new EmbeddedHeadersJsonMessageMapper(
-				JacksonMessagingUtils.messagingAwareMapper("org.springframework"), "*");
+				JacksonMessagingUtils.messagingAwareMapper(Foo.class.getPackageName()), "*");
 		DefaultPahoMessageConverter converter = new DefaultPahoMessageConverter();
 		converter.setBytesMessageMapper(mapper);
 		converter.setBeanFactory(mock(BeanFactory.class));

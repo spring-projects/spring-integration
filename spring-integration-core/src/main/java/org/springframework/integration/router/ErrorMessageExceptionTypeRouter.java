@@ -1,10 +1,12 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.router;
 
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,7 @@ import org.springframework.util.ClassUtils;
  * @author Oleg Zhurakousky
  * @author Artem Bilan
  * @author Gary Russell
+ * @author Pavan Solanki
  */
 public class ErrorMessageExceptionTypeRouter extends AbstractMappingMessageRouter {
 
@@ -104,7 +107,8 @@ public class ErrorMessageExceptionTypeRouter extends AbstractMappingMessageRoute
 		String mostSpecificCause = null;
 		Object payload = message.getPayload();
 		if (payload instanceof Throwable cause) {
-			while (cause != null) {
+			Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+			while (cause != null && visited.add(cause)) {
 				for (Map.Entry<String, Class<?>> entry : this.classNameMappings.entrySet()) {
 					String channelKey = entry.getKey();
 					Class<?> exceptionClass = entry.getValue();

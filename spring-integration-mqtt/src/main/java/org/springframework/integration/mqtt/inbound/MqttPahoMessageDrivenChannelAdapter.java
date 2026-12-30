@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.inbound;
@@ -9,6 +10,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
+import org.eclipse.paho.client.mqttv3.IMqttActionListener;
 import org.eclipse.paho.client.mqttv3.IMqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.IMqttMessageListener;
@@ -20,7 +22,6 @@ import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.MqttTopic;
 import org.jspecify.annotations.Nullable;
 
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.integration.acks.SimpleAcknowledgment;
 import org.springframework.integration.mqtt.core.ClientManager;
@@ -49,10 +50,13 @@ import org.springframework.util.Assert;
  * @author Artem Bilan
  * @author Artem Vozhdayenko
  * @author Glenn Renfro
+ * @author Jaehong Park
  *
  * @since 4.0
- *
+ * @deprecated since 7.2 in favor of the {@code spring-integration-mqtt-client} module.
  */
+@Deprecated(since = "7.2", forRemoval = true)
+@SuppressWarnings("removal")
 public class MqttPahoMessageDrivenChannelAdapter
 		extends AbstractMqttMessageDrivenChannelAdapter<IMqttAsyncClient, MqttConnectOptions>
 		implements MqttCallbackExtended, MqttPahoComponent {
@@ -294,7 +298,6 @@ public class MqttPahoMessageDrivenChannelAdapter
 	private void subscribe() {
 		this.topicLock.lock();
 		String[] topics = getTopic();
-		ApplicationEventPublisher applicationEventPublisher = getApplicationEventPublisher();
 		try {
 			if (topics.length > 0) {
 				int[] requestedQos = getQos();
@@ -302,27 +305,48 @@ public class MqttPahoMessageDrivenChannelAdapter
 				IMqttMessageListener[] listeners = Stream.of(topics)
 						.map(t -> listener)
 						.toArray(IMqttMessageListener[]::new);
-				IMqttToken subscribeToken = this.client.subscribe(topics, requestedQos, listeners);
-				subscribeToken.waitForCompletion(getCompletionTimeout());
-				int[] grantedQos = subscribeToken.getGrantedQos();
-				if (grantedQos.length == 1 && grantedQos[0] == 0x80) { // NOSONAR
-					throw new MqttException(MqttException.REASON_CODE_SUBSCRIBE_FAILED);
-				}
-				warnInvalidQosForSubscription(topics, requestedQos, grantedQos);
+				// Subscribe and handle subscription state asynchronously (logging and application event forwarding).
+				this.client.subscribe(topics, requestedQos, null, new IMqttActionListener() {
+
+					@Override
+					public void onSuccess(IMqttToken asyncActionToken) {
+						int[] grantedQos = asyncActionToken.getGrantedQos();
+						if (grantedQos.length == 1 && grantedQos[0] == 0x80) {
+							subscribeFailed(new MqttException(MqttException.REASON_CODE_SUBSCRIBE_FAILED), topics);
+							return;
+						}
+						warnInvalidQosForSubscription(topics, requestedQos, grantedQos);
+						publishSubscribed(topics);
+					}
+
+					@Override
+					public void onFailure(IMqttToken asyncActionToken, Throwable exception) {
+						subscribeFailed(exception, topics);
+					}
+
+				}, listeners);
+			}
+			else if (this.client.isConnected()) {
+				publishSubscribed(topics);
 			}
 		}
 		catch (MqttException ex) {
-			applicationEventPublisher.publishEvent(new MqttConnectionFailedEvent(this, ex));
-			logger.error(ex, () -> "Error subscribing to " + Arrays.toString(topics));
+			subscribeFailed(ex, topics);
 		}
 		finally {
 			this.topicLock.unlock();
 		}
-		if (this.client.isConnected()) {
-			String message = "Connected and subscribed to " + Arrays.toString(topics);
-			logger.debug(message);
-			applicationEventPublisher.publishEvent(new MqttSubscribedEvent(this, message));
-		}
+	}
+
+	private void publishSubscribed(String[] topics) {
+		String message = "Connected and subscribed to " + Arrays.toString(topics);
+		logger.debug(message);
+		getApplicationEventPublisher().publishEvent(new MqttSubscribedEvent(this, message));
+	}
+
+	private void subscribeFailed(Throwable ex, String[] topics) {
+		getApplicationEventPublisher().publishEvent(new MqttConnectionFailedEvent(this, ex));
+		logger.error(ex, () -> "Error subscribing to " + Arrays.toString(topics));
 	}
 
 	private void warnInvalidQosForSubscription(String[] topics, int[] requestedQos, int[] grantedQos) {

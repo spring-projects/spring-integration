@@ -1,9 +1,11 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.client.core;
 
+import com.hivemq.client.mqtt.MqttClientState;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3Client;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3ClientConfig;
@@ -15,6 +17,9 @@ import org.springframework.integration.mqtt.client.event.MqttConnectionFailedEve
  * A client manager implementation for MQTT v3 protocol.
  *
  * @author Jiandong Ma
+ * @author Artem Bilan
+ * @author Byeonghun Hwang
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -44,12 +49,23 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 		this.mqttConnect = mqttConnect;
 	}
 
+	/**
+	 * Return the Connect message.
+	 * @return the mqttConnect
+	 * @since 7.2.1
+	 */
+	public Mqtt3Connect getMqttConnect() {
+		return this.mqttConnect;
+	}
+
 	@Override
 	public void start() {
+		cancelStopRequest();
 		this.lock.lock();
 		try {
-			if (!isConnected()) {
-				getClient().toBlocking().connect(this.mqttConnect);
+			// HiveMQ accepts a connect only from DISCONNECTED: a connecting or reconnecting client goes on by itself.
+			if (getClient().getState() == MqttClientState.DISCONNECTED) {
+				connectAndAwaitFirstAttempt(() -> getClient().toAsync().connect(this.mqttConnect));
 			}
 		}
 		catch (RuntimeException ex) {
@@ -63,6 +79,7 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 
 	@Override
 	public void stop() {
+		requestStop();
 		this.lock.lock();
 		try {
 			if (isConnected()) {
@@ -73,12 +90,24 @@ public class Mqtt3ClientManager extends AbstractMqttClientManager<Mqtt3Client, M
 			logger.error(ex, "Could not disconnect from the client");
 		}
 		finally {
+			clearStopRequestIfDisconnected();
 			this.lock.unlock();
 		}
 	}
 
 	@Override
 	public void onConnected(MqttClientConnectedContext context) {
+		// TODO until the fix in the HiveMQ client: https://github.com/spring-projects/spring-integration/issues/12045
+		if (isStopPending()) {
+			// The client has reconnected after stop().
+			getClient().toAsync().disconnect()
+					.whenComplete((result, ex) -> {
+						if (ex != null) {
+							logger.warn(ex, "Could not disconnect the client reconnected after stop()");
+						}
+					});
+			return;
+		}
 		this.connectCallbacks.forEach(connectCallback -> connectCallback.onClientConnected(context));
 	}
 

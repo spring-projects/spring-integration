@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jpa.support.parametersource;
@@ -74,8 +75,6 @@ public class ExpressionEvaluatingParameterSourceFactory implements ParameterSour
 
 		private final Map<String, Object> values = new HashMap<>();
 
-		private final List<JpaParameter> parameters;
-
 		private final Map<String, JpaParameter> parametersMap;
 
 		private final ParameterExpressionEvaluator expressionEvaluator;
@@ -85,7 +84,6 @@ public class ExpressionEvaluatingParameterSourceFactory implements ParameterSour
 
 			this.input = input;
 			this.expressionEvaluator = expressionEvaluator;
-			this.parameters = parameters;
 			this.parametersMap = new HashMap<>(parameters.size());
 			for (JpaParameter parameter : parameters) {
 				String name = parameter.getName();
@@ -99,8 +97,8 @@ public class ExpressionEvaluatingParameterSourceFactory implements ParameterSour
 		@Override
 		public @Nullable Object getValueByPosition(int position) {
 			Assert.isTrue(position > 0, "The position must be non-negative.");
-			if (position <= this.parameters.size()) {
-				JpaParameter parameter = this.parameters.get(position - 1);
+			if (position <= ExpressionEvaluatingParameterSourceFactory.this.parameters.size()) {
+				JpaParameter parameter = ExpressionEvaluatingParameterSourceFactory.this.parameters.get(position - 1);
 				String parameterName = parameter.getName();
 				if (parameterName != null) {
 					return getValue(parameterName);
@@ -118,11 +116,7 @@ public class ExpressionEvaluatingParameterSourceFactory implements ParameterSour
 					(key) -> {
 						JpaParameter jpaParameter =
 								this.parametersMap.computeIfAbsent(paramName,
-										(name) -> {
-											JpaParameter parameter = new JpaParameter(paramName, null, paramName);
-											ExpressionEvaluatingParameterSourceFactory.this.parameters.add(parameter);
-											return parameter;
-										});
+										(name) -> new JpaParameter(paramName, null, paramName));
 						return obtainParameterValue(jpaParameter);
 					});
 		}

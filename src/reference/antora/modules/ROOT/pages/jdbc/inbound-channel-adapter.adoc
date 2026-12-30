@@ -127,7 +127,7 @@ While these two attributes look similar, their meaning is quite different.
 `max-messages-per-poll` specifies the number of times the query is executed per polling interval, whereas `max-rows` specifies the number of rows returned for each execution.
 
 Under normal circumstances, you would likely not want to set the poller's `max-messages-per-poll` property when you use the JDBC inbound channel adapter.
-Its default value is `1`, which means that the JDBC inbound channel adapter's https://docs.spring.io/spring-integration/api/org/springframework/integration/jdbc/JdbcPollingChannelAdapter.html#receive()[`receive()`] method is executed exactly once for each poll interval.
+Its default value is `1`, which means that the JDBC inbound channel adapter's https://docs.spring.io/spring-integration/api/org/springframework/integration/endpoint/AbstractMessageSource.html#receive()[`receive()`] method is executed exactly once for each poll interval.
 
 Setting the `max-messages-per-poll` attribute to a larger value means that the query is executed that many times back to back.
 For more information regarding the `max-messages-per-poll` attribute, see xref:channel-adapter.adoc#channel-adapter-namespace-inbound[Configuring An Inbound Channel Adapter].

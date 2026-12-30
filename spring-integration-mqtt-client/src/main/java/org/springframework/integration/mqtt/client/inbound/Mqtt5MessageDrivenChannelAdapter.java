@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.client.inbound;
@@ -10,8 +11,11 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
+import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
+import com.hivemq.client.mqtt.exceptions.MqttSessionExpiredException;
 import com.hivemq.client.mqtt.lifecycle.MqttClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
+import com.hivemq.client.mqtt.mqtt5.lifecycle.Mqtt5ClientConnectedContext;
 import com.hivemq.client.mqtt.mqtt5.message.publish.Mqtt5Publish;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5RetainHandling;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscribe;
@@ -23,6 +27,8 @@ import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.integration.acks.SimpleAcknowledgment;
 import org.springframework.integration.mapping.HeaderMapper;
 import org.springframework.integration.mqtt.client.core.ClientManager;
+import org.springframework.integration.mqtt.client.core.Mqtt5ClientManager;
+import org.springframework.integration.mqtt.client.event.Mqtt5MessageConversionFailedEvent;
 import org.springframework.integration.mqtt.client.event.MqttProtocolErrorEvent;
 import org.springframework.integration.mqtt.client.event.MqttSubscribedEvent;
 import org.springframework.integration.mqtt.client.support.MqttHeaderMapper;
@@ -36,6 +42,10 @@ import org.springframework.util.Assert;
  * The {@link AbstractMqttMessageDrivenChannelAdapter} implementation for MQTT v5.
  *
  * @author Jiandong Ma
+ * @author WooSeung Kim
+ * @author Akshit Khandelwal
+ * @author Artem Bilan
+ * @author Michael Zöller
  *
  * @since 7.2
  */
@@ -80,6 +90,19 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 					.toList();
 		}
 		Assert.notEmpty(this.subscriptions, "subscriptions must not be empty");
+		if (this.mqttClientManager instanceof Mqtt5ClientManager mqtt5ClientManager) {
+			setCleanSession(mqtt5ClientManager.getMqttConnect().isCleanStart());
+		}
+		// The persistent session on the broker flushes queued messages right after the CONNACK,
+		// before the subscription flow of this adapter is registered on the new client.
+		subscribeToRemainingPublishes(getClient().toRx().publishes(MqttGlobalPublishFilter.REMAINING, true),
+				this::onRemainingPublish);
+	}
+
+	private void onRemainingPublish(Mqtt5Publish mqtt5Publish) {
+		boolean matches = this.subscriptions.stream()
+				.anyMatch((subscription) -> subscription.getTopicFilter().matches(mqtt5Publish.getTopic()));
+		processRemainingPublish(mqtt5Publish, matches, () -> processMessage(mqtt5Publish), mqtt5Publish::acknowledge);
 	}
 
 	/**
@@ -127,13 +150,19 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 	@Override
 	protected void doStop() {
 		super.doStop();
-		if (isConnected() && this.isSubscribed.get()) {
+		// Keep the subscriptions in the persistent session for messages published while the application is offline.
+		if (isCleanSession() && isConnected() && this.isSubscribed.get()
+				&& this.isUnsubscribing.compareAndSet(false, true)) {
+
 			unsubscribe();
 		}
 	}
 
 	@Override
 	public void onClientConnected(MqttClientConnectedContext context) {
+		if (context instanceof Mqtt5ClientConnectedContext mqtt5ClientConnectedContext) {
+			setCleanSession(mqtt5ClientConnectedContext.getConnect().isCleanStart());
+		}
 		// this adapter may not active yet when triggered from ClientManager, so subscriptions are needed in doStart.
 		// Retain this code to handle scenarios where initial connection fails but later reconnection succeeds.
 		if (isActive() && !this.isSubscribed.get() && this.isSubscribing.compareAndSet(false, true)) {
@@ -163,6 +192,10 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 				this.isSubscribed.set(true);
 				String msg = "MQTT client subscribe to: " + this.subscriptions;
 				getApplicationEventPublisher().publishEvent(new MqttSubscribedEvent(this, msg));
+				// The adapter may have been stopped before the subscription was acknowledged.
+				if (!isActive() && isCleanSession() && this.isUnsubscribing.compareAndSet(false, true)) {
+					unsubscribe();
+				}
 			}
 			else {
 				this.isSubscribed.set(false);
@@ -173,6 +206,11 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 	}
 
 	private void processMessage(Mqtt5Publish mqtt5Publish) {
+		sendReceivedMessage(mqtt5Publish, () -> toMessage(mqtt5Publish), mqtt5Publish::acknowledge,
+				(ex) -> new Mqtt5MessageConversionFailedEvent(this, mqtt5Publish, ex));
+	}
+
+	private Message<?> toMessage(Mqtt5Publish mqtt5Publish) {
 		Map<String, Object> headers = this.headerMapper.toHeaders(mqtt5Publish);
 
 		headers.put(MqttHeaders.RECEIVED_QOS, mqtt5Publish.getQos());
@@ -208,7 +246,7 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 					.build();
 		}
 
-		sendMessage(message);
+		return message;
 	}
 
 	private void unsubscribe() {
@@ -220,9 +258,30 @@ public class Mqtt5MessageDrivenChannelAdapter extends AbstractMqttMessageDrivenC
 				.whenComplete((mqtt5UnsubAck, throwable) -> {
 					if (throwable == null) {
 						this.isSubscribed.set(false);
+						this.isUnsubscribing.set(false);
+						// The adapter may have been started again before the unsubscription was acknowledged.
+						if (isActive() && this.isSubscribing.compareAndSet(false, true)) {
+							subscribe();
+						}
+					}
+					else if (throwable instanceof MqttSessionExpiredException) {
+						// The session has ended before the unsubscription was acknowledged,
+						// e.g. the client manager disconnected right after this adapter was stopped:
+						// the subscriptions ended with the session.
+						this.isSubscribed.set(false);
+						this.isUnsubscribing.set(false);
+						logger.debug(throwable,
+								() -> "The session ended before unsubscribing from " + this.subscriptions);
+						// With a session that survives the disconnect, this fails only when the client has connected
+						// again, concurrently with onClientConnected(): the adapter may have been started again.
+						// While the client is disconnected, onClientConnected() subscribes on the next connect.
+						if (isActive() && isConnected() && this.isSubscribing.compareAndSet(false, true)) {
+							subscribe();
+						}
 					}
 					else {
 						this.isSubscribed.set(true);
+						this.isUnsubscribing.set(false);
 						logger.error(throwable, () -> "Error unsubscribing from " + this.subscriptions);
 					}
 				});

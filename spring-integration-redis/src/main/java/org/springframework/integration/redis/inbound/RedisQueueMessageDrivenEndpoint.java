@@ -1,11 +1,15 @@
 /*
- * Copyright 2013-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.redis.inbound;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executor;
 
 import org.jspecify.annotations.Nullable;
@@ -18,12 +22,12 @@ import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.BoundListOperations;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.JdkSerializationRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.integration.channel.MessagePublishingErrorHandler;
 import org.springframework.integration.endpoint.MessageProducerSupport;
 import org.springframework.integration.redis.event.RedisExceptionEvent;
+import org.springframework.integration.redis.support.AllowListJdkSerializationRedisSerializer;
 import org.springframework.integration.support.channel.ChannelResolverUtils;
 import org.springframework.integration.support.management.IntegrationManagedResource;
 import org.springframework.integration.util.ErrorHandlingTaskExecutor;
@@ -67,6 +71,8 @@ public class RedisQueueMessageDrivenEndpoint extends MessageProducerSupport
 
 	private boolean serializerExplicitlySet;
 
+	private final Set<String> allowedPatterns = new LinkedHashSet<>();
+
 	private boolean expectMessage = false;
 
 	private Duration receiveTimeout = Duration.ofMillis(DEFAULT_RECEIVE_TIMEOUT);
@@ -102,7 +108,27 @@ public class RedisQueueMessageDrivenEndpoint extends MessageProducerSupport
 	@Override
 	public void setBeanClassLoader(ClassLoader beanClassLoader) {
 		if (!this.serializerExplicitlySet) {
-			this.serializer = new JdkSerializationRedisSerializer(beanClassLoader);
+			AllowListJdkSerializationRedisSerializer allowListSerializer =
+					new AllowListJdkSerializationRedisSerializer(beanClassLoader);
+			allowListSerializer.addAllowedPatterns(this.allowedPatterns.toArray(new String[0]));
+			this.serializer = allowListSerializer;
+		}
+	}
+
+	/**
+	 * Add package/class patterns to the allowed list for the default
+	 * {@link AllowListJdkSerializationRedisSerializer}.
+	 * Ignored if a custom {@link #setSerializer(RedisSerializer)} is provided.
+	 * @param patterns the patterns to add.
+	 * @since 5.5.23
+	 * @see AllowListJdkSerializationRedisSerializer#addAllowedPatterns(String...)
+	 */
+	public void addAllowedPatterns(String... patterns) {
+		Collections.addAll(this.allowedPatterns, patterns);
+		if (!this.serializerExplicitlySet
+				&& this.serializer instanceof AllowListJdkSerializationRedisSerializer) {
+
+			((AllowListJdkSerializationRedisSerializer) this.serializer).addAllowedPatterns(patterns);
 		}
 	}
 
@@ -276,7 +302,7 @@ public class RedisQueueMessageDrivenEndpoint extends MessageProducerSupport
 
 	@Override
 	protected void doStart() {
-		restart();
+		scheduleListenerTask();
 	}
 
 	/**
@@ -304,7 +330,7 @@ public class RedisQueueMessageDrivenEndpoint extends MessageProducerSupport
 		}
 	}
 
-	private void restart() {
+	private void scheduleListenerTask() {
 		this.taskExecutor.execute(new ListenerTask());
 	}
 
@@ -363,15 +389,21 @@ public class RedisQueueMessageDrivenEndpoint extends MessageProducerSupport
 				}
 			}
 			finally {
-				if (isActive()) {
-					restart();
-				}
-				else {
-					Runnable callback = RedisQueueMessageDrivenEndpoint.this.stopCallback;
-					if (callback != null) {
-						callback.run();
-						RedisQueueMessageDrivenEndpoint.this.stopCallback = null;
+				RedisQueueMessageDrivenEndpoint.this.lifecycleLock.lock();
+				try {
+					if (isActive()) {
+						scheduleListenerTask();
 					}
+					else {
+						Runnable callback = RedisQueueMessageDrivenEndpoint.this.stopCallback;
+						if (callback != null) {
+							callback.run();
+							RedisQueueMessageDrivenEndpoint.this.stopCallback = null;
+						}
+					}
+				}
+				finally {
+					RedisQueueMessageDrivenEndpoint.this.lifecycleLock.unlock();
 				}
 			}
 		}

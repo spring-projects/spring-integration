@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.support;
@@ -8,10 +9,13 @@ package org.springframework.integration.mqtt.support;
  * Spring Integration headers.
  *
  * @author Gary Russell
+ * @author Jaehong Park
  *
  * @since 4.0
- *
+ * @deprecated since 7.2 in favor of the {@code spring-integration-mqtt-client} module.
  */
+@Deprecated(since = "7.2", forRemoval = true)
+@SuppressWarnings("removal")
 public final class MqttHeaders {
 
 	public static final String PREFIX = "mqtt_";

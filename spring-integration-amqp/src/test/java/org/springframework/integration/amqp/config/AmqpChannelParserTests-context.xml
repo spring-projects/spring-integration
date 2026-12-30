@@ -23,6 +23,7 @@
 				  shutdown-timeout="0"/>
 
 	<amqp:publish-subscribe-channel id="pubSub"
+									batch-size="5"
 									recovery-interval="0"
 									auto-startup="false"
 									shutdown-timeout="0"/>

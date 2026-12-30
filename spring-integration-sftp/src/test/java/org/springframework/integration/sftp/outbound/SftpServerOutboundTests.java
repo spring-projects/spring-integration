@@ -1,5 +1,6 @@
 /*
- * Copyright 2013-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.sftp.outbound;
@@ -13,7 +14,6 @@ import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.FileSystemException;
 import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.List;
@@ -186,7 +186,7 @@ public class SftpServerOutboundTests extends SftpTestSupport {
 				// On Windows, the invalid '?' and ':' characters are rejected by File.toPath()
 				// itself (InvalidPathException) before any file system access is attempted;
 				// on other platforms the failure comes from the actual directory creation attempt.
-				.isInstanceOfAny(FileSystemException.class, InvalidPathException.class);
+				.isInstanceOfAny(IOException.class, InvalidPathException.class);
 	}
 
 	@Test

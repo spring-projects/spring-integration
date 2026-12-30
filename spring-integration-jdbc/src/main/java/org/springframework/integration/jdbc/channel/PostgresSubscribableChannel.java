@@ -1,5 +1,6 @@
 /*
- * Copyright 2022-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.channel;
@@ -43,6 +44,7 @@ import org.springframework.util.ReflectionUtils;
  * @author Artem Bilan
  * @author Igor Lovich
  * @author Norbert Schneider
+ * @author Tanishq Choudhary
  *
  * @since 6.0
  */
@@ -66,7 +68,7 @@ public class PostgresSubscribableChannel extends AbstractSubscribableChannel
 	private @Nullable TransactionTemplate transactionTemplate;
 
 	private RetryTemplate retryTemplate =
-			new RetryTemplate(RetryPolicy.builder().maxRetries(1).delay(Duration.ZERO).build());
+			new RetryTemplate(RetryPolicy.builder().maxRetries(0).delay(Duration.ZERO).build());
 
 	private ErrorHandler errorHandler = ReflectionUtils::rethrowRuntimeException;
 

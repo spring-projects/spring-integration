@@ -1,5 +1,6 @@
 /*
- * Copyright 2001-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.ip.tcp.outbound;
@@ -13,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.jspecify.annotations.Nullable;
 
@@ -51,6 +53,7 @@ import org.springframework.util.Assert;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author WooSeung Kim
  *
  * @since 2.0
  */
@@ -208,7 +211,7 @@ public class TcpOutboundGateway extends AbstractReplyProducingMessageHandler
 			connection = this.connectionFactory.getConnection();
 			checkAsync(connection, async);
 			Long remoteTimeout = getRemoteTimeout(requestMessage);
-			AsyncReply reply = new AsyncReply(remoteTimeout, connection, haveSemaphore, requestMessage, async);
+			AsyncReply reply = new AsyncReply(remoteTimeout, connection, haveSemaphore, requestMessage);
 			connectionId = connection.getConnectionId();
 			this.pendingReplies.put(connectionId, reply);
 			String connectionIdToLog = connectionId;
@@ -219,10 +222,15 @@ public class TcpOutboundGateway extends AbstractReplyProducingMessageHandler
 			catch (Exception ex) {
 				// If it cannot send, then no reply for this connection.
 				// Therefor release resources for subsequent requests.
-				if (async) {
+				if (async && reply.claim()) {
 					cleanUp(haveSemaphore, connection, connectionId);
 				}
 				throw ex;
+			}
+			if (async) {
+				// Start waiting for the response only after the request is sent:
+				// otherwise the timeout may force-close the connection in the middle of the send.
+				reply.scheduleNoResponseTimeout();
 			}
 			if (this.closeStreamAfterSend) {
 				connection.shutdownOutput();
@@ -323,7 +331,7 @@ public class TcpOutboundGateway extends AbstractReplyProducingMessageHandler
 		}
 		logger.trace(() -> "onMessage: " + connectionId + "(" + message + ")");
 		AsyncReply reply = this.pendingReplies.get(connectionId);
-		if (reply == null) {
+		if (reply == null || (isAsync() && !reply.claim())) {
 			/*
 			 * Socket errors are sent here, so they can be conveyed to any waiting thread.
 			 * If there's not one, simply ignore.
@@ -421,7 +429,11 @@ public class TcpOutboundGateway extends AbstractReplyProducingMessageHandler
 
 		private final boolean haveSemaphore;
 
-		private final @Nullable ScheduledFuture<?> noResponseFuture;
+		private final Message<?> requestMessage;
+
+		private volatile @Nullable ScheduledFuture<?> noResponseFuture;
+
+		private final AtomicBoolean settled = new AtomicBoolean();
 
 		private final CompletableFuture<Message<?>> future =
 				new CompletableFuture<Message<?>>()
@@ -429,36 +441,53 @@ public class TcpOutboundGateway extends AbstractReplyProducingMessageHandler
 
 		private volatile @Nullable Message<?> reply;
 
-		AsyncReply(long remoteTimeout, TcpConnection connection, boolean haveSemaphore, Message<?> requestMessage,
-				boolean async) {
+		AsyncReply(long remoteTimeout, TcpConnection connection, boolean haveSemaphore, Message<?> requestMessage) {
 
 			this.latch = new CountDownLatch(1);
 			this.secondChanceLatch = new CountDownLatch(1);
 			this.remoteTimeout = remoteTimeout;
 			this.connection = connection;
 			this.haveSemaphore = haveSemaphore;
-			if (async && remoteTimeout > 0) {
+			this.requestMessage = requestMessage;
+		}
+
+		void scheduleNoResponseTimeout() {
+			if (this.remoteTimeout > 0 && !this.future.isDone()) {
 				this.noResponseFuture =
 						getTaskScheduler()
 								.schedule(() -> {
-									if (this.future.completeExceptionally(
-											new MessageTimeoutException(requestMessage,
-													"Timed out waiting for response"))) {
-
-										cleanUp(this.haveSemaphore, this.connection, this.connection.getConnectionId());
+									if (claim()) {
+										// The connection is dirty - force it closed.
+										try {
+											TcpOutboundGateway.this.connectionFactory.forceClose(this.connection);
+										}
+										finally {
+											cleanUp(this.haveSemaphore, this.connection,
+													this.connection.getConnectionId());
+											this.future.completeExceptionally(
+													new MessageTimeoutException(this.requestMessage,
+															"Timed out waiting for response"));
+										}
 									}
-								}, Instant.now().plusMillis(remoteTimeout));
-			}
-			else {
-				this.noResponseFuture = null;
+								}, Instant.now().plusMillis(this.remoteTimeout));
 			}
 		}
 
 		private Message<?> cancelNoResponseFutureIfAny(Message<?> message) {
-			if (this.noResponseFuture != null) {
-				this.noResponseFuture.cancel(true);
+			ScheduledFuture<?> noResponseFutureToCancel = this.noResponseFuture;
+			if (noResponseFutureToCancel != null) {
+				noResponseFutureToCancel.cancel(true);
 			}
 			return message;
+		}
+
+		/**
+		 * Whichever of the reply, a send failure or the remote timeout comes first
+		 * releases the connection and the semaphore.
+		 * @return true if the caller is the first.
+		 */
+		boolean claim() {
+			return this.settled.compareAndSet(false, true);
 		}
 
 		TcpConnection getConnection() {

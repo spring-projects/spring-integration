@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.store.channel;
@@ -169,8 +170,10 @@ public abstract class AbstractTxTimeoutMessageStoreTests {
 
 	@RetryingTest(10)
 	public void concurrentPolling() throws InterruptedException {
+		TransactionTemplate transactionTemplate = new TransactionTemplate(this.transactionManager);
 		for (int i = 0; i < 10; i++) {
-			this.first.send(new GenericMessage<Object>("test"));
+			// Obtain a connection before the queue lock, just as the transactional pollers do.
+			transactionTemplate.executeWithoutResult(status -> this.first.send(new GenericMessage<>("test")));
 		}
 
 		assertThat(this.successfulLatch.await(20, TimeUnit.SECONDS)).isTrue();

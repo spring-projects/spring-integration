@@ -49,7 +49,7 @@
 			<bean class="org.springframework.integration.transaction.ExpressionEvaluatingTransactionSynchronizationProcessor">
 				<property name="afterCommitExpression" value="#{new org.springframework.expression.spel.standard.SpelExpressionParser().parseExpression('payload.delete()')}"/>
 				<property name="afterCommitChannel" ref="successChannel"/>
-				<property name="afterRollbackExpression" value="#{new org.springframework.expression.common.LiteralExpression('foo')}"/>
+				<property name="afterRollbackExpression" value="#{new org.springframework.expression.common.LiteralExpression('rolledBack')}"/>
 				<property name="afterRollbackChannel" ref="failureChannel"/>
 			</bean>
 		</constructor-arg>

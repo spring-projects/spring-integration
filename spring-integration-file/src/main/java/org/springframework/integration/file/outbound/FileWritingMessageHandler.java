@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.file.outbound;
@@ -1000,14 +1001,14 @@ public class FileWritingMessageHandler extends AbstractReplyProducingMessageHand
 	}
 
 	private static void validateDestinationDirectory(File destinationDirectory, boolean autoCreateDirectory) {
-		if (!destinationDirectory.exists() && autoCreateDirectory) {
-			try {
+		try {
+			if (!destinationDirectory.exists() && autoCreateDirectory) {
 				Files.createDirectories(destinationDirectory.toPath());
 			}
-			catch (IOException ex) {
-				throw new IllegalArgumentException(
-						"Destination directory [" + destinationDirectory + "] could not be created.", ex);
-			}
+		}
+		catch (IOException ex) {
+			throw new IllegalArgumentException(
+					"Destination directory [" + destinationDirectory + "] could not be created.", ex);
 		}
 		Assert.isTrue(destinationDirectory.exists(),
 				() -> "Destination directory [" + destinationDirectory + "] does not exist.");

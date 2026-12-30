@@ -1,5 +1,6 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.event;
@@ -11,10 +12,12 @@ import org.springframework.messaging.Message;
  * has been sent.
  *
  * @author Gary Russell
+ * @author Jaehong Park
  * @since 4.1
- *
+ * @deprecated since 7.2 in favor of the {@code spring-integration-mqtt-client} module.
  */
-@SuppressWarnings("serial")
+@Deprecated(since = "7.2", forRemoval = true)
+@SuppressWarnings({"serial", "removal"})
 public class MqttMessageSentEvent extends MqttMessageDeliveryEvent {
 
 	private final Message<?> message;

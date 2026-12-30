@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mongodb.store;
@@ -87,6 +88,7 @@ import org.springframework.util.StringUtils;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Youbin Wu
+ * @author Glenn Renfro
  *
  * @since 2.1
  */
@@ -127,7 +129,7 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 	@SuppressWarnings("NullAway.Init")
 	private ApplicationContext applicationContext;
 
-	private String @Nullable [] allowedPatterns;
+	private final AllowListDeserializingConverter errorPayloadDeserializingConverter;
 
 	/**
 	 * Create a MongoDbMessageStore using the provided {@link MongoDatabaseFactory}.and the default collection name.
@@ -144,6 +146,7 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 	 */
 	public MongoDbMessageStore(MongoDatabaseFactory mongoDbFactory, @Nullable String collectionName) {
 		Assert.notNull(mongoDbFactory, "mongoDbFactory must not be null");
+		this.errorPayloadDeserializingConverter = new AllowListDeserializingConverter();
 		this.converter = new MessageReadingMongoConverter(mongoDbFactory, new MongoMappingContext());
 		this.template = new MongoTemplate(mongoDbFactory, this.converter);
 		this.collectionName = (StringUtils.hasText(collectionName)) ? collectionName : DEFAULT_COLLECTION_NAME;
@@ -161,14 +164,26 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 	}
 
 	/**
-	 * Add patterns for packages/classes that are allowed to be deserialized. A class can
-	 * be fully qualified or a wildcard '*' is allowed at the beginning or end of the
-	 * class name. Examples: {@code com.foo.*}, {@code *.MyClass}.
+	 * Add patterns for packages/classes that are allowed to be deserialized,
+	 * in addition to the existing ones (by default the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}). A class can
+	 * be fully qualified, or a wildcard '*' is allowed at the beginning or end of the
+	 * class name. Examples: {@code com.example.*}, {@code *.MyClass}.
+	 * These patterns apply only to the Java deserialization of stored
+	 * {@link org.springframework.messaging.support.ErrorMessage} payloads.
+	 * They do not apply to the rest of the MongoDB document mapping
+	 * (for example, the {@code _class} type information for payloads and headers),
+	 * nor to the {@link ConfigurableMongoDbMessageStore}.
+	 * The patterns are applied to the deserializer used by this store, so they take effect
+	 * even when added after the store has been initialized.
+	 * Configure the patterns before processing messages to avoid a race with concurrent reads.
 	 * @param patterns the patterns.
 	 * @since 5.4
 	 */
 	public void addAllowedPatterns(String @Nullable ... patterns) {
-		this.allowedPatterns = patterns != null ? Arrays.copyOf(patterns, patterns.length) : null;
+		if (patterns != null) {
+			this.errorPayloadDeserializingConverter.addAllowedPatterns(patterns);
+		}
 	}
 
 	/**
@@ -546,12 +561,7 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 			converters.add(new DocumentToMessageHistoryConverter());
 			converters.add(new DocumentToGenericMessageConverter());
 			converters.add(new DocumentToMutableMessageConverter());
-			DocumentToErrorMessageConverter docToErrorMessageConverter = new DocumentToErrorMessageConverter();
-			if (MongoDbMessageStore.this.allowedPatterns != null) {
-				docToErrorMessageConverter.deserializingConverter
-						.addAllowedPatterns(MongoDbMessageStore.this.allowedPatterns);
-			}
-			converters.add(docToErrorMessageConverter);
+			converters.add(new DocumentToErrorMessageConverter());
 			converters.add(new DocumentToAdviceMessageConverter());
 			converters.add(new ThrowableToBytesConverter());
 
@@ -589,13 +599,8 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 			if (messageType == null) {
 				messageType = GenericMessage.class.getName();
 			}
-			try {
-				message = (Message<?>) read(ClassUtils.forName(messageType.toString(),
-						MongoDbMessageStore.this.classLoader), source);
-			}
-			catch (ClassNotFoundException e) {
-				throw new IllegalStateException("failed to load class: " + messageType, e);
-			}
+			Class<?> messageClass = resolveMessageClass(messageType.toString());
+			message = (Message<?>) read(messageClass, source);
 
 			Long groupTimestamp = (Long) sourceMap.get(GROUP_TIMESTAMP_KEY);
 			Long lastModified = (Long) sourceMap.get(GROUP_UPDATE_TIMESTAMP_KEY);
@@ -624,6 +629,26 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 
 			return wrapper;
 
+		}
+
+		/**
+		 * Resolve the class for the provided name and verify that it is a {@link Message}
+		 * before any attempt to map a document into it.
+		 * @param messageType the class name from the stored document.
+		 * @return the resolved {@link Message} class.
+		 */
+		private Class<?> resolveMessageClass(String messageType) {
+			Class<?> messageClass;
+			try {
+				messageClass = ClassUtils.forName(messageType, MongoDbMessageStore.this.classLoader);
+			}
+			catch (ClassNotFoundException ex) {
+				throw new IllegalStateException("failed to load class: " + messageType, ex);
+			}
+			if (!Message.class.isAssignableFrom(messageClass)) {
+				throw new IllegalStateException("The stored message type '" + messageType + "' is not a 'Message'");
+			}
+			return messageClass;
 		}
 
 		@Override
@@ -798,15 +823,10 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 				Bson inputMessageObject = (Bson) source.get("inputMessage");
 				Object inputMessageType = asMap(inputMessageObject).get("_class");
 				Objects.requireNonNull(inputMessageType);
-				try {
-					Class<?> messageClass = ClassUtils.forName(inputMessageType.toString(),
-							MongoDbMessageStore.this.classLoader);
-					inputMessage = (Message<?>) MongoDbMessageStore.this.converter.read(messageClass,
-							inputMessageObject);
-				}
-				catch (Exception e) {
-					throw new IllegalStateException("failed to load class: " + inputMessageType, e);
-				}
+				Class<?> messageClass =
+						MongoDbMessageStore.this.converter.resolveMessageClass(inputMessageType.toString());
+				inputMessage = (Message<?>) MongoDbMessageStore.this.converter.read(messageClass,
+						inputMessageObject);
 			}
 
 			Assert.notNull(inputMessage, "'inputMessage' must not be null");
@@ -822,8 +842,6 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 	@ReadingConverter
 	private final class DocumentToErrorMessageConverter implements Converter<Document, ErrorMessage> {
 
-		private final AllowListDeserializingConverter deserializingConverter = new AllowListDeserializingConverter();
-
 		DocumentToErrorMessageConverter() {
 		}
 
@@ -835,7 +853,8 @@ public class MongoDbMessageStore extends AbstractMessageGroupStore
 					MongoDbMessageStore.this.converter.normalizeHeaders(messageHeaders);
 
 			Binary binary = (Binary) source.get("payload");
-			Object payload = this.deserializingConverter.convert(Objects.requireNonNull(binary).getData());
+			Object payload = MongoDbMessageStore.this.errorPayloadDeserializingConverter
+					.convert(Objects.requireNonNull(binary).getData());
 			ErrorMessage message = new ErrorMessage((Throwable) payload, headers); // NOSONAR not null
 			enhanceHeaders(message.getHeaders(), headers);
 

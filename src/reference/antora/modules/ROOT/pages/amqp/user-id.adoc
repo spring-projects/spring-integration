@@ -10,5 +10,5 @@ Note that RabbitMQ https://www.rabbitmq.com/validated-user-id.html[validates tha
 
 To configure a default user ID for outbound messages, configure it on a `RabbitTemplate` and configure the outbound adapter or gateway to use that template.
 Similarly, to set the user ID property on replies, inject an appropriately configured template into the inbound gateway.
-See the https://docs.spring.io/spring-amqp/reference/html/_reference.html#template-user-id[Spring AMQP documentation] for more information.
+See the https://docs.spring.io/spring-amqp/reference/amqp/template.html#template-user-id[Spring AMQP documentation] for more information.
 

@@ -1,5 +1,6 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.ftp.session;
@@ -71,6 +72,7 @@ public class FtpRemoteFileTemplate extends RemoteFileTemplate<FTPFile> {
 	 */
 	@Override
 	public boolean exists(final String path) {
+		FtpSession.assertValidPath(path);
 		Boolean exists = doExecuteWithClient(client -> {
 			try {
 				return switch (FtpRemoteFileTemplate.this.existsMode) {

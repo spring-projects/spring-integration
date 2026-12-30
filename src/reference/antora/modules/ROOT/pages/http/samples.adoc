@@ -45,7 +45,7 @@ On the server side, we have the following configuration:
 </int:service-activator>
 
 <bean id="multipartResolver"
-    class="org.springframework.web.multipart.commons.CommonsMultipartResolver"/>
+    class="org.springframework.web.multipart.support.StandardServletMultipartResolver"/>
 ----
 
 The 'httpInboundAdapter' receives the request and converts it to a `Message` with a payload that is a `LinkedMultiValueMap`.

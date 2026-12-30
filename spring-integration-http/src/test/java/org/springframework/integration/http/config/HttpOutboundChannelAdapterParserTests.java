@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.http.config;
@@ -49,6 +50,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * @author Glenn Renfro
  * @author Arun Sethumadhavan
  * @author Burak Kalayci
+ * @author WooSeung Kim
  */
 @SpringJUnitConfig
 @DirtiesContext
@@ -69,6 +71,10 @@ public class HttpOutboundChannelAdapterParserTests {
 	@Autowired
 	@Qualifier("customRestClient")
 	private RestClient customRestClient;
+
+	@Autowired
+	@Qualifier("responseErrorHandlerConfig")
+	private AbstractEndpoint responseErrorHandlerConfig;
 
 	@Autowired
 	@Qualifier("withUrlAndTemplate")
@@ -167,11 +173,18 @@ public class HttpOutboundChannelAdapterParserTests {
 	}
 
 	@Test
+	public void responseErrorHandlerConfig() {
+		assertThat(TestUtils.<List<?>>getPropertyValue(this.responseErrorHandlerConfig,
+				"handler.restClient.defaultStatusHandlers")).hasSize(1);
+	}
+
+	@Test
 	public void failWithRestTemplateAndRestAttributes() {
 		assertThatExceptionOfType(BeanDefinitionParsingException.class)
 				.isThrownBy(() ->
 						new ClassPathXmlApplicationContext("HttpOutboundChannelAdapterParserTests-fail-context.xml",
-								getClass()));
+								getClass()))
+				.withMessageContaining("the 'default-status-handler' attribute is not allowed");
 	}
 
 	@Test

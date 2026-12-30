@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.file.remote.gateway;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -22,15 +24,19 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junitpioneer.jupiter.DefaultLocale;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import org.springframework.expression.common.LiteralExpression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.integration.StaticMessageHeaderAccessor;
 import org.springframework.integration.file.FileHeaders;
 import org.springframework.integration.file.filters.AbstractSimplePatternFileListFilter;
 import org.springframework.integration.file.remote.AbstractFileInfo;
 import org.springframework.integration.file.remote.RemoteFileTemplate;
 import org.springframework.integration.file.remote.handler.FileTransferringMessageHandler;
+import org.springframework.integration.file.remote.session.CachingSessionFactory;
 import org.springframework.integration.file.remote.session.Session;
 import org.springframework.integration.file.remote.session.SessionFactory;
 import org.springframework.integration.file.support.FileExistsMode;
@@ -50,7 +56,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,6 +69,7 @@ import static org.mockito.Mockito.when;
  * @author Liu Jiong
  * @author Artem Bilan
  * @author Jooyoung Pyoung
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -564,7 +574,7 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 		@SuppressWarnings("unchecked")
 		MessageBuilder<File> out = (MessageBuilder<File>) gw.handleRequestMessage(new GenericMessage<>("f1"));
 		File outFile = new File(this.tmpDir + "/f1").getCanonicalFile();
-		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertThat(out.getPayload()).isEqualTo(outFile.getCanonicalFile());
 		assertThat(outFile.exists()).isTrue();
 		outFile.delete();
 		assertThat(out.getHeaders().get(FileHeaders.REMOTE_DIRECTORY)).isNull();
@@ -614,17 +624,17 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 
 		gw.setFileExistsMode(FileExistsMode.IGNORE);
 		out = (MessageBuilder<File>) gw.handleRequestMessage(new GenericMessage<>("f1"));
-		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertThat(out.getPayload()).isEqualTo(outFile.getCanonicalFile());
 		assertContents("foo", outFile);
 
 		gw.setFileExistsMode(FileExistsMode.APPEND);
 		out = (MessageBuilder<File>) gw.handleRequestMessage(new GenericMessage<>("f1"));
-		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertThat(out.getPayload()).isEqualTo(outFile.getCanonicalFile());
 		assertContents("footestfile", outFile);
 
 		gw.setFileExistsMode(FileExistsMode.REPLACE);
 		out = (MessageBuilder<File>) gw.handleRequestMessage(new GenericMessage<>("f1"));
-		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertThat(out.getPayload()).isEqualTo(outFile.getCanonicalFile());
 		assertContents("testfile", outFile);
 
 		outFile.delete();
@@ -688,6 +698,39 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 		assertContents("testfile", outFile);
 
 		outFile.delete();
+	}
+
+	@Test
+	@DefaultLocale("tr-TR")
+	@SuppressWarnings("unchecked")
+	public void lowercaseFileExistsModeWithTurkishDefaultLocale(@TempDir File localDirectory) throws Exception {
+		SessionFactory sessionFactory = mock(SessionFactory.class);
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "get", "payload");
+		gw.setFileExistsModeExpressionString("headers[\"file.exists.mode\"]");
+		gw.setLocalDirectory(localDirectory);
+		gw.afterPropertiesSet();
+		File outFile = new File(localDirectory, "f1").getCanonicalFile();
+		Files.writeString(outFile.toPath(), "local");
+		when(sessionFactory.getSession()).thenReturn(new TestSession() {
+
+			@Override
+			public TestLsEntry[] list(String path) {
+				return new TestLsEntry[] {
+						new TestLsEntry("f1", 1234, false, false, 12345, "-rw-r--r--")
+				};
+			}
+
+			@Override
+			public void read(String source, OutputStream outputStream) throws IOException {
+				outputStream.write("remote".getBytes());
+			}
+
+		});
+
+		MessageBuilder<File> out = (MessageBuilder<File>) gw.handleRequestMessage(
+				new GenericMessage<>("f1", Map.of("file.exists.mode", "ignore")));
+		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertContents("local", outFile);
 	}
 
 	private void assertContents(String expected, File outFile) throws Exception {
@@ -760,7 +803,7 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 		@SuppressWarnings("unchecked")
 		MessageBuilder<File> out = (MessageBuilder<File>) gw.handleRequestMessage(new GenericMessage<>("x/f1"));
 		File outFile = new File(this.tmpDir + "/f1").getCanonicalFile();
-		assertThat(out.getPayload()).isEqualTo(outFile);
+		assertThat(out.getPayload()).isEqualTo(outFile.getCanonicalFile());
 		assertThat(outFile.exists()).isTrue();
 		assertThat(outFile.lastModified()).isEqualTo(modified.getTime());
 		outFile.delete();
@@ -1074,6 +1117,166 @@ public class RemoteFileOutboundGatewayTests implements TestApplicationContextAwa
 		assertThat(out.get(1)).isEqualTo("foo/buz.txt");
 		assertThat(written.get()).isEqualTo("foo/buz.txt.writing");
 		verify(session).rename("foo/buz.txt.writing", "foo/buz.txt");
+	}
+
+	@Test
+	void testMGetLocalDirectoryExpressionRejectsRemoteDirectoryTraversal() {
+		SessionFactory sessionFactory = mock();
+		TestRemoteFileOutboundGateway gw = createGateway(sessionFactory, new File(tempFolder, "localDirectory"));
+		when(sessionFactory.getSession()).thenReturn(new TestSession() {
+
+			@Override
+			public void read(String source, OutputStream outputStream) throws IOException {
+				outputStream.write("test".getBytes());
+			}
+
+			@Override
+			public TestLsEntry[] list(String path) {
+				return new TestLsEntry[] {
+						new TestLsEntry("a/../../../../../test.txt", 5, false, false, 1234,
+								"-r--r--r--")};
+			}
+
+		});
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("testremote/x/*")))
+				.havingRootCause()
+				.isInstanceOf(InvalidPathException.class)
+				.withMessageStartingWith("The provided directory cannot be traversal path");
+		assertThat(new File(tempFolder.getParentFile(), "test.txt")).doesNotExist();
+	}
+
+	/*
+	 * Covers the recursive reachability path to the same containment guard as
+	 * testMGetLocalDirectoryExpressionRejectsRemoteDirectoryTraversal: here the traversal arrives
+	 * through a server-supplied sub-directory name that recursion descends into and prepends via
+	 * enhanceNameWithSubDirectory, rather than through a single listing entry's file name.
+	 */
+	@Test
+	void testMGetRecursiveTraversalViaServerSuppliedSubDirectoryIsRejected() {
+		SessionFactory sessionFactory = mock();
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "mget", "payload");
+		File localDirectoryRoot = new File(tempFolder, "recursiveRoot");
+		gw.setLocalDirectoryExpressionString(
+				"'" + localDirectoryRoot.getAbsolutePath().replace(File.separatorChar, '/') + "/' + #remoteDirectory");
+		gw.setOptions("-R");
+		gw.afterPropertiesSet();
+		when(sessionFactory.getSession()).thenReturn(new TestSession() {
+
+			@Override
+			public void read(String source, OutputStream outputStream) throws IOException {
+				outputStream.write("test".getBytes());
+			}
+
+			@Override
+			public TestLsEntry[] list(String path) {
+				if ("testremote/x/".equals(path)) {
+					return new TestLsEntry[] {
+							new TestLsEntry("b/../../../../../../c", 0, true, false, 1234, "drw-r--r--")};
+				}
+				else {
+					return new TestLsEntry[] {
+							new TestLsEntry("test.txt", 4, false, false, 1234, "-r--r--r--")};
+				}
+			}
+
+		});
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("testremote/x/*")))
+				.havingRootCause()
+				.isInstanceOf(InvalidPathException.class)
+				.withMessageStartingWith("The provided directory cannot be traversal path");
+		assertThat(new File(tempFolder.getParentFile(), "test.txt")).doesNotExist();
+	}
+
+	@Test
+	void testMGetRejectsTraversalWhenEscapedLocalDirectoryAlreadyExists() throws IOException {
+		SessionFactory sessionFactory = mock();
+		File canonicalRoot = tempFolder.getCanonicalFile();
+		File localDirectoryRoot = new File(canonicalRoot, "existingEscapeRoot");
+		File escapedDirectory = new File(canonicalRoot, "existingEscapeTarget");
+		assertThat(localDirectoryRoot.mkdirs()).isTrue();
+		assertThat(escapedDirectory.mkdirs()).isTrue();
+		File escapedFile = new File(escapedDirectory, "test.txt");
+		TestRemoteFileOutboundGateway gw = createGateway(sessionFactory, localDirectoryRoot);
+		when(sessionFactory.getSession()).thenReturn(new TestSession() {
+
+			@Override
+			public void read(String source, OutputStream outputStream) throws IOException {
+				outputStream.write("test".getBytes());
+			}
+
+			@Override
+			public TestLsEntry[] list(String path) {
+				return new TestLsEntry[] {
+						new TestLsEntry("test.txt", 4, false, false, 1234, "-r--r--r--")};
+			}
+
+		});
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> gw.handleRequestMessage(
+						new GenericMessage<>("../" + escapedDirectory.getName() + "/*")))
+				.havingRootCause()
+				.isInstanceOf(InvalidPathException.class)
+				.withMessageStartingWith("The provided directory cannot be traversal path");
+		assertThat(escapedFile).doesNotExist();
+	}
+
+	@Test
+	void getStreamReturnsSessionToCacheOnUncheckedReadFailure() throws IOException {
+		Session<TestLsEntry> session = mock();
+		when(session.isOpen()).thenReturn(true);
+		IllegalStateException failure = new IllegalStateException("Read failed");
+		InputStream stream = mock();
+		when(session.readRaw("inbox/invoice.csv")).thenThrow(failure).thenReturn(stream);
+		CachingSessionFactory<TestLsEntry> sessionFactory = new CachingSessionFactory<>(() -> session, 1);
+		sessionFactory.setSessionWaitTimeout(0);
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "get", "payload");
+		gw.setOptions("-stream");
+		gw.afterPropertiesSet();
+		Message<String> request = new GenericMessage<>("inbox/invoice.csv");
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> gw.handleRequestMessage(request))
+				.isSameAs(failure);
+		MessageBuilder<?> out = (MessageBuilder<?>) gw.handleRequestMessage(request);
+		assertThat(out).isNotNull();
+		assertThat(out.getPayload()).isSameAs(stream);
+		verify(stream, never()).close();
+		StaticMessageHeaderAccessor.getCloseableResource(out.build()).close();
+		sessionFactory.destroy();
+	}
+
+	@Test
+	void getStreamClosesStreamBeforeSessionOnHeaderFailure() throws IOException {
+		SessionFactory<TestLsEntry> sessionFactory = mock();
+		Session<TestLsEntry> session = mock();
+		when(sessionFactory.getSession()).thenReturn(session);
+		InputStream stream = mock();
+		when(session.readRaw("inbox/invoice.csv")).thenReturn(stream);
+		IllegalStateException failure = new IllegalStateException("Host lookup failed");
+		when(session.getHostPort()).thenThrow(failure);
+		IOException closeFailure = new IOException("Stream close failed");
+		doThrow(closeFailure).when(stream).close();
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "get", "payload");
+		gw.setOptions("-stream");
+		gw.afterPropertiesSet();
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> gw.handleRequestMessage(new GenericMessage<>("inbox/invoice.csv")))
+				.isSameAs(failure);
+		InOrder order = inOrder(stream, session);
+		order.verify(stream).close();
+		order.verify(session).close();
+		assertThat(failure.getSuppressed()).containsExactly(closeFailure);
+	}
+
+	private static TestRemoteFileOutboundGateway createGateway(SessionFactory sessionFactory, File localDirectoryRoot) {
+		TestRemoteFileOutboundGateway gw = new TestRemoteFileOutboundGateway(sessionFactory, "mget", "payload");
+		gw.setLocalDirectoryExpressionString(
+				"'" + localDirectoryRoot.getAbsolutePath().replace(File.separatorChar, '/') + "/' + #remoteDirectory");
+		gw.afterPropertiesSet();
+		return gw;
 	}
 
 	abstract static class TestSession implements Session<TestLsEntry> {

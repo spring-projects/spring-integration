@@ -1,14 +1,17 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.file.remote.gateway;
 
 import java.io.BufferedOutputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -19,6 +22,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -68,6 +72,7 @@ import org.springframework.util.StringUtils;
  * @author Mauro Molinari
  * @author Jooyoung Pyoung
  * @author Jiwoo Lee
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -697,24 +702,21 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 		String remoteFilePath = obtainRemoteFilePath(requestMessage);
 		String remoteFilename = getRemoteFilename(remoteFilePath);
 		String remoteDir = getRemoteDirectory(remoteFilePath, remoteFilename);
-		Session<F> session;
-		Object payload;
 		if (this.options.contains(Option.STREAM)) {
-			session = this.remoteFileTemplate.getSessionFactory().getSession();
+			Session<F> session = this.remoteFileTemplate.getSessionFactory().getSession();
+			InputStream stream = readRemoteFile(requestMessage, session, remoteFilePath);
 			try {
-				payload = session.readRaw(remoteFilePath);
 				return getMessageBuilderFactory()
-						.withPayload(payload)
+						.withPayload(stream)
 						.setHeader(FileHeaders.REMOTE_DIRECTORY, remoteDir)
 						.setHeader(FileHeaders.REMOTE_FILE, remoteFilename)
 						.setHeader(FileHeaders.REMOTE_HOST_PORT, session.getHostPort())
 						.setHeader(IntegrationMessageHeaderAccessor.CLOSEABLE_RESOURCE, session);
 			}
-			catch (IOException e) {
-				session.close();
-				throw new MessageHandlingException(requestMessage,
-						"Error handling message in the [" + this
-								+ "]. Failed to get the remote file [" + remoteFilePath + "] as a stream", e);
+			catch (RuntimeException ex) {
+				closeAfterFailure(stream, ex);
+				closeAfterFailure(session, ex);
+				throw ex;
 			}
 		}
 		else {
@@ -727,6 +729,22 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 						.setHeader(FileHeaders.REMOTE_FILE, remoteFilename)
 						.setHeader(FileHeaders.REMOTE_HOST_PORT, session1.getHostPort());
 			});
+		}
+	}
+
+	private InputStream readRemoteFile(Message<?> requestMessage, Session<F> session, String remoteFilePath) {
+		try {
+			return session.readRaw(remoteFilePath);
+		}
+		catch (IOException ex) {
+			closeAfterFailure(session, ex);
+			throw new MessageHandlingException(requestMessage,
+					"Error handling message in the [" + this
+							+ "]. Failed to get the remote file [" + remoteFilePath + "] as a stream", ex);
+		}
+		catch (RuntimeException ex) {
+			closeAfterFailure(session, ex);
+			throw ex;
 		}
 	}
 
@@ -1394,7 +1412,7 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 			}
 			else if (evaluationResult instanceof String modeAsString) {
 				try {
-					return FileExistsMode.valueOf(modeAsString.toUpperCase());
+					return FileExistsMode.valueOf(modeAsString.toUpperCase(Locale.ROOT));
 				}
 				catch (IllegalArgumentException ex) {
 					throw new MessagingException(message,
@@ -1418,14 +1436,23 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 		}
 		File localDir = ExpressionUtils.expressionToFile(this.localDirectoryExpression, evaluationContext, message,
 				"Local Directory");
-		if (!localDir.exists()) {
-			try {
-				Files.createDirectories(localDir.toPath());
-			}
-			catch (IOException | InvalidPathException ex) {
-				throw new IllegalArgumentException("Failed to make local directory: " + localDir, ex);
+
+		for (File pathElement = localDir; pathElement != null; pathElement = pathElement.getParentFile()) {
+			if ("..".equals(pathElement.getName())) {
+				throw new InvalidPathException(localDir.getPath(),
+						"The provided directory cannot be traversal path");
 			}
 		}
+
+		try {
+			if (!localDir.exists()) {
+				Files.createDirectories(localDir.toPath());
+			}
+		}
+		catch (IOException | InvalidPathException ex) {
+			throw new IllegalArgumentException("Failed to make local directory: " + localDir, ex);
+		}
+
 		return localDir;
 	}
 
@@ -1455,6 +1482,17 @@ public abstract class AbstractRemoteFileOutboundGateway<F> extends AbstractReply
 	protected abstract List<AbstractFileInfo<F>> asFileInfoList(Collection<F> files);
 
 	protected abstract F enhanceNameWithSubDirectory(F file, String directory);
+
+	private static void closeAfterFailure(Closeable resource, Exception failure) {
+		try {
+			resource.close();
+		}
+		catch (IOException | RuntimeException ex) {
+			if (ex != failure) {
+				failure.addSuppressed(ex);
+			}
+		}
+	}
 
 	/**
 	 * Enumeration of commands supported by the gateways.

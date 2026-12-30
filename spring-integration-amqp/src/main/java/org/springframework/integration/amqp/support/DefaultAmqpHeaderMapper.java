@@ -1,9 +1,11 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.amqp.support;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -56,13 +58,11 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 					AmqpHeaders.CONTENT_LENGTH,
 					AmqpHeaders.CONTENT_TYPE,
 					AmqpHeaders.CORRELATION_ID,
-					AmqpHeaders.DELAY,
 					AmqpHeaders.DELIVERY_MODE,
 					AmqpHeaders.DELIVERY_TAG,
 					AmqpHeaders.EXPIRATION,
 					AmqpHeaders.MESSAGE_COUNT,
 					AmqpHeaders.MESSAGE_ID,
-					AmqpHeaders.RECEIVED_DELAY,
 					AmqpHeaders.RECEIVED_DELIVERY_MODE,
 					AmqpHeaders.RECEIVED_EXCHANGE,
 					AmqpHeaders.RECEIVED_ROUTING_KEY,
@@ -75,7 +75,8 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 					JsonHeaders.CONTENT_TYPE_ID,
 					JsonHeaders.KEY_TYPE_ID,
 					AmqpHeaders.SPRING_REPLY_CORRELATION,
-					AmqpHeaders.SPRING_REPLY_TO_STACK);
+					AmqpHeaders.SPRING_REPLY_TO_STACK,
+					MessageProperties.DELIVERY_TIME);
 
 	@SuppressWarnings("this-escape")
 	protected DefaultAmqpHeaderMapper(String @Nullable [] requestHeaderNames, String @Nullable [] replyHeaderNames) {
@@ -118,9 +119,8 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 					.acceptIfHasText(AmqpHeaders.MESSAGE_ID, amqpMessageProperties.getMessageId(), headers::put);
 			Integer priority = amqpMessageProperties.getPriority();
 			JavaUtils.INSTANCE
-					.acceptIfCondition(priority > 0, IntegrationMessageHeaderAccessor.PRIORITY, priority, headers::put)
-					.acceptIfNotNull(AmqpHeaders.RECEIVED_DELAY, amqpMessageProperties.getReceivedDelayLong(),
-							headers::put)
+					.acceptIfCondition(priority != null && priority > 0,
+							IntegrationMessageHeaderAccessor.PRIORITY, priority, headers::put)
 					.acceptIfNotNull(AmqpHeaders.RECEIVED_EXCHANGE, amqpMessageProperties.getReceivedExchange(),
 							headers::put)
 					.acceptIfHasText(AmqpHeaders.RECEIVED_ROUTING_KEY, amqpMessageProperties.getReceivedRoutingKey(),
@@ -185,8 +185,6 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 						amqpMessageProperties::setContentType)
 				.acceptIfHasText(getHeaderIfAvailable(headers, AmqpHeaders.CORRELATION_ID, String.class),
 						amqpMessageProperties::setCorrelationId)
-				.acceptIfNotNull(getHeaderIfAvailable(headers, AmqpHeaders.DELAY, Long.class),
-						amqpMessageProperties::setDelayLong)
 				.acceptIfNotNull(getHeaderIfAvailable(headers, AmqpHeaders.DELIVERY_MODE, MessageDeliveryMode.class),
 						amqpMessageProperties::setDeliveryMode)
 				.acceptIfNotNull(getHeaderIfAvailable(headers, AmqpHeaders.DELIVERY_TAG, Long.class),
@@ -229,6 +227,7 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 				amqpMessageProperties.setTimestamp(new Date(ts));
 			}
 		}
+		populateDeliveryTime(allHeaders != null ? allHeaders : headers, amqpMessageProperties);
 		JavaUtils.INSTANCE
 				.acceptIfNotNull(getHeaderIfAvailable(headers, AmqpHeaders.TYPE, String.class),
 						amqpMessageProperties::setType)
@@ -243,6 +242,24 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 								.setHeader("spring_reply_correlation", replyCorrelation))
 				.acceptIfHasText(getHeaderIfAvailable(headers, AmqpHeaders.SPRING_REPLY_TO_STACK, String.class),
 						replyToStack -> amqpMessageProperties.setHeader("spring_reply_to", replyToStack));
+	}
+
+	/**
+	 * Map the RabbitMQ 4.4 native {@link MessageProperties#DELIVERY_TIME} header regardless of the outbound
+	 * header name patterns, which exclude {@code x-*} headers by default.
+	 * The header value can be a {@link Number} of epoch milliseconds, an {@link Instant}, or a {@link Date}.
+	 */
+	private static void populateDeliveryTime(Map<String, Object> headers, MessageProperties amqpMessageProperties) {
+		Object deliveryTime = headers.get(MessageProperties.DELIVERY_TIME);
+		if (deliveryTime instanceof Number number) {
+			amqpMessageProperties.setDeliveryTime(number.longValue());
+		}
+		else if (deliveryTime instanceof Instant instant) {
+			amqpMessageProperties.setDeliveryTime(instant);
+		}
+		else if (deliveryTime instanceof Date date) {
+			amqpMessageProperties.setDeliveryTime(date.getTime());
+		}
 	}
 
 	private void mapJsonHeaders(Map<String, Object> headers, MessageProperties amqpMessageProperties) {
@@ -330,6 +347,7 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 
 	/**
 	 * Construct a default inbound header mapper.
+	 * Only standard AMQP headers are mapped from inbound requests;
 	 * @return the mapper.
 	 * @since 4.3
 	 * @see #inboundRequestHeaders()
@@ -351,11 +369,16 @@ public class DefaultAmqpHeaderMapper extends AbstractHeaderMapper<MessagePropert
 	}
 
 	/**
+	 * Return the default request header patterns for an inbound mapper.
+	 * <p>Starting with version 5.5.23, only standard AMQP headers are mapped
+	 * ({@link #STANDARD_REQUEST_HEADER_NAME_PATTERN}); user-defined headers are
+	 * supplied by the remote producer and are not trusted. Opt in explicitly via
+	 * {@link #setRequestHeaderNames(String...)}, e.g.{@code STANDARD_REQUEST_HEADERS, myHeader*}.
 	 * @return the default request headers for an inbound mapper.
 	 * @since 4.3
 	 */
 	public static String[] inboundRequestHeaders() {
-		return new String[] {"*"};
+		return new String[] {STANDARD_REQUEST_HEADER_NAME_PATTERN};
 	}
 
 	/**

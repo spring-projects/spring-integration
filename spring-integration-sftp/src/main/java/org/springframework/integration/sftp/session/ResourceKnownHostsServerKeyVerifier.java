@@ -1,5 +1,6 @@
 /*
- * Copyright 2022-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.sftp.session;
@@ -26,6 +27,7 @@ import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.config.keys.PublicKeyEntryResolver;
 import org.apache.sshd.common.util.GenericUtils;
 import org.apache.sshd.common.util.net.SshdSocketAddress;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.core.io.Resource;
 import org.springframework.util.Assert;
@@ -35,6 +37,8 @@ import org.springframework.util.Assert;
  * The logic is similar to the {@link KnownHostsServerKeyVerifier}, but in read-only mode.
  *
  * @author Artem Bilan
+ * @author Glenn Renfro
+ * @author Seunghyeon An
  *
  * @since 6.0
  *
@@ -63,10 +67,21 @@ public class ResourceKnownHostsServerKeyVerifier implements ServerKeyVerifier {
 
 		String serverKeyType = KeyUtils.getKeyType(serverKey);
 
-		return matches.stream()
-				.filter(match -> serverKeyType.equals(match.getHostEntry().getKeyEntry().getKeyType()))
-				.filter(match -> KeyUtils.compareKeys(match.getServerKey(), serverKey))
-				.anyMatch(match -> !"revoked".equals(match.getHostEntry().getMarker()));
+		boolean foundMatch = false;
+
+		for (KnownHostsServerKeyVerifier.HostEntryPair match : matches) {
+			KnownHostEntry hostEntry = match.getHostEntry();
+			if (serverKeyType.equals(hostEntry.getKeyEntry().getKeyType())
+					&& KeyUtils.compareKeys(match.getServerKey(), serverKey)) {
+
+				// Immediate fail: A revoked entry overrides any non-revoked entry
+				if ("revoked".equals(hostEntry.getMarker())) {
+					return false;
+				}
+				foundMatch = true;
+			}
+		}
+		return foundMatch;
 	}
 
 	private static Supplier<Collection<KnownHostsServerKeyVerifier.HostEntryPair>> getKnownHostSupplier(
@@ -78,7 +93,14 @@ public class ResourceKnownHostsServerKeyVerifier implements ServerKeyVerifier {
 						KnownHostEntry.readKnownHostEntries(knownHostsResource.getInputStream(), true);
 				List<KnownHostsServerKeyVerifier.HostEntryPair> keys = new ArrayList<>(entries.size());
 				for (KnownHostEntry entry : entries) {
-					keys.add(new KnownHostsServerKeyVerifier.HostEntryPair(entry, resolveHostKey(entry)));
+					PublicKey key = resolveHostKey(entry);
+					if (key != null) {
+						keys.add(new KnownHostsServerKeyVerifier.HostEntryPair(entry, key));
+					}
+					else if (logger.isDebugEnabled()) {
+						logger.debug("Skipping known host entry with unsupported key type: "
+								+ entry.getKeyEntry().getKeyType());
+					}
 				}
 				return keys;
 			}
@@ -89,7 +111,7 @@ public class ResourceKnownHostsServerKeyVerifier implements ServerKeyVerifier {
 		};
 	}
 
-	private static PublicKey resolveHostKey(KnownHostEntry entry) throws IOException, GeneralSecurityException {
+	private static @Nullable PublicKey resolveHostKey(KnownHostEntry entry) throws IOException, GeneralSecurityException {
 		AuthorizedKeyEntry authEntry = entry.getKeyEntry();
 		Assert.notNull(authEntry, () -> "No key extracted from " + entry);
 		return authEntry.resolvePublicKey(null, PublicKeyEntryResolver.IGNORING);

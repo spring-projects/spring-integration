@@ -1,5 +1,6 @@
 /*
- * Copyright 2025-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.support.json;
@@ -38,6 +39,8 @@ import org.springframework.messaging.support.GenericMessage;
  * and validates deserialization against trusted package patterns.
  *
  * @author Jooyoung Pyoung
+ * @author Glenn Renfro
+ * @author Artem Bilan
  *
  * @since 7.0
  */
@@ -45,6 +48,7 @@ public final class JacksonMessagingUtils {
 
 	/**
 	 * The packages to trust on JSON deserialization by default.
+	 * A package is matched exactly: its subpackages are not trusted.
 	 */
 	public static final List<String> DEFAULT_TRUSTED_PACKAGES =
 			List.of(
@@ -65,6 +69,11 @@ public final class JacksonMessagingUtils {
 	 * Return an {@link JsonMapper} if available,
 	 * supplied with Message specific serializers and deserializers.
 	 * Also configured to store typo info in the {@code @class} property.
+	 * <p>The trusted packages are appended to the {@link #DEFAULT_TRUSTED_PACKAGES}.
+	 * A package is matched exactly: its subpackages must be listed explicitly to be trusted.
+	 * The element type of an array is checked the same way.
+	 * The {@code java.lang.Class} and {@code java.util.Timer} types are never trusted,
+	 * even if their package or {@code *} is trusted.
 	 * @param trustedPackages the trusted Java packages for deserialization.
 	 * @return the JSON mapper.
 	 * @throws IllegalStateException if an implementation is not available.
@@ -188,39 +197,43 @@ public final class JacksonMessagingUtils {
 		@Override
 		public JavaType typeFromId(DatabindContext ctxt, String id) throws JacksonException {
 			JavaType result = this.delegate.typeFromId(ctxt, id);
+			assertTrusted(ctxt.getConfig(), result, id);
+			return result;
+		}
 
-			Package aPackage = result.getRawClass().getPackage();
-			if (aPackage == null || isTrustedPackage(aPackage.getName())) {
-				return result;
+		/**
+		 * Verify every class the resolved type can bring in, not only its raw class:
+		 * the element type of an array and any generic type arguments, to any depth.
+		 */
+		private void assertTrusted(MapperConfig<?> config, JavaType javaType, String id) {
+			JavaType typeToCheck = javaType;
+			while (typeToCheck.isArrayType()) {
+				typeToCheck = typeToCheck.getContentType();
 			}
 
-			MapperConfig<?> config = ctxt.getConfig();
-			boolean isExplicitMixin = config.findMixInClassFor(result.getRawClass()) != null;
-			if (isExplicitMixin) {
-				return result;
+			Class<?> rawClass = typeToCheck.getRawClass();
+			TrustedTypesUtils.assertNotNeverTrusted(id, rawClass);
+			if (!rawClass.isPrimitive()
+					&& !isTrustedPackage(rawClass.getPackageName())
+					&& config.findMixInClassFor(rawClass) == null) {
+
+				throw new IllegalArgumentException("The class with " + id + " and name of " +
+						"" + rawClass.getName() + " is not in the trusted packages: " +
+						"" + this.trustedPackages + ". " +
+						"To allow its deserialization, add its package to the trusted packages or register an explicit Mixin for it. " +
+						"If the JSON is produced only by a trusted source, the default typing can be enabled instead.");
 			}
 
-			throw new IllegalArgumentException("The class with " + id + " and name of " +
-					"" + result.getRawClass().getName() + " is not in the trusted packages: " +
-					"" + this.trustedPackages + ". " +
-					"If you believe this class is safe to deserialize, please provide its name or an explicit Mixin. " +
-					"If the serialization is only done by a trusted source, you can also enable default typing.");
+			for (int i = 0; i < typeToCheck.containedTypeCount(); i++) {
+				JavaType containedType = typeToCheck.containedType(i);
+				if (containedType != null) {
+					assertTrusted(config, containedType, id);
+				}
+			}
 		}
 
 		private boolean isTrustedPackage(String packageName) {
-			if (!this.trustedPackages.isEmpty()) {
-				for (String trustedPackage : this.trustedPackages) {
-					if (packageName.equals(trustedPackage) ||
-							(!packageName.equals("java.util.logging")
-									&& packageName.startsWith(trustedPackage + "."))) {
-
-						return true;
-					}
-				}
-				return false;
-			}
-
-			return true;
+			return this.trustedPackages.isEmpty() || this.trustedPackages.contains(packageName);
 		}
 
 		@Override

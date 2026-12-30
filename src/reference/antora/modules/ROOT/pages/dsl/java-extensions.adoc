@@ -50,7 +50,8 @@ public IntegrationFlow customFlowDefinition() {
                     .channel("innerChannel")
                     .customAggregate(customAggregatorSpec ->
                             customAggregatorSpec.expireGroupsUponCompletion(true))
-                    .logAndReply();
+                    .log()
+                    .get();
 }
 ----
 

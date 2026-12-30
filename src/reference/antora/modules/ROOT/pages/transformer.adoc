@@ -106,7 +106,7 @@ However, if the custom transformer handler implementation should be scoped to a 
 <int:transformer id="testTransformer" input-channel="inChannel" method="transform"
                 output-channel="outChannel">
   <beans:bean class="org.foo.TestTransformer"/>
-</transformer>
+</int:transformer>
 ----
 
 NOTE: Using both the `ref` attribute and an inner handler definition in the same `<transformer>` configuration is not allowed, as it creates an ambiguous condition and results in an exception being thrown.
@@ -233,7 +233,7 @@ Java DSL::
 public IntegrationFlow someFlow() {
     return IntegrationFlow
              .from("in")
-             .transform("new String(payload, headers['myCharset']")
+             .transform("new String(payload, headers['myCharset'])")
              .channel("out")
              .get();
 }
@@ -244,7 +244,7 @@ XML::
 [source, xml, role="secondary"]
 ----
 <int:transformer input-channel="in" output-channel="out"
-       expression="new String(payload, headers['myCharset']" />
+       expression="new String(payload, headers['myCharset'])" />
 ----
 ======
 

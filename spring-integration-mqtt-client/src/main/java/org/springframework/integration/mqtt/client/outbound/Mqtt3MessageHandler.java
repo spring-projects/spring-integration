@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.client.outbound;
@@ -16,6 +17,7 @@ import org.springframework.messaging.Message;
  *
  * @author Jiandong Ma
  * @author Artem Bilan
+ * @author Kanaiya Thacker
  *
  * @since 7.2
  */
@@ -48,7 +50,8 @@ public class Mqtt3MessageHandler extends AbstractMqttMessageHandler<Mqtt3Client>
 					.publish(mqtt3Publish)
 					.whenComplete((mqtt3PublishResult, throwable) -> {
 						if (throwable != null) {
-							sendFailedDeliveryEvent(mqtt3PublishResult, throwable);
+							// The result is always null on failure, so report the message which has failed.
+							sendFailedDeliveryEvent(mqtt3Publish, throwable);
 						}
 						else {
 							sendDeliveryCompleteEvent(mqtt3PublishResult);

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.config;
@@ -19,6 +20,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Jonas Partner
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -44,7 +46,7 @@ public class JdbcPollingChannelAdapterParser extends AbstractPollingInboundChann
 		if ((refToDataSourceSet && refToJdbcOperationsSet)
 				|| (!refToDataSourceSet && !refToJdbcOperationsSet)) {
 			parserContext.getReaderContext().error("Exactly one of the attributes data-source or " +
-					"simple-jdbc-operations should be set for the JDBC inbound-channel-adapter", source);
+					"jdbc-operations should be set for the JDBC inbound-channel-adapter", source);
 		}
 		String query = IntegrationNamespaceUtils.getTextFromAttributeOrNestedElement(element, "query", parserContext);
 		if (!StringUtils.hasText(query)) {

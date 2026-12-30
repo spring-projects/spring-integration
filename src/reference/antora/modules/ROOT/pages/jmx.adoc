@@ -42,7 +42,7 @@ A very simple configuration might resemble the following:
 ----
 
 TIP: The `notification-listening-channel-adapter` registers with an `MBeanServer` at startup, and the default bean name is `mbeanServer`, which happens to be the same bean name generated when using Spring's `<context:mbean-server/>` element.
-If you need to use a different name, be sure to include the `mbean-server` attribute.
+If you need to use a different name, be sure to include the `server` attribute.
 
 The adapter can also accept a reference to a `NotificationFilter` and a "`handback`" object to provide some context that is passed back with each notification.
 Both of those attributes are optional.
@@ -52,7 +52,7 @@ Extending the preceding example to include those attributes as well as an explic
 ----
 <int-jmx:notification-listening-channel-adapter id="adapter"
     channel="channel"
-    mbean-server="someServer"
+    server="someServer"
     object-name="example.domain:name=somePublisher"
     notification-filter="notificationFilter"
     handback="myHandback"/>
@@ -184,7 +184,7 @@ Both of these must be explicitly provided by adapter configuration or via `JmxHe
 ----
 
 Then the adapter only needs to be able to discover the `mbeanServer` bean.
-If a different bean name is required, then provide the `mbean-server` attribute with a reference.
+If a different bean name is required, then provide the `server` attribute with a reference.
 
 The payload of the message is mapped to the parameters of the operation, if any.
 A `Map`-typed payload with `String` keys is treated as name/value pairs, whereas a `List` or array is passed as a simple argument list (with no explicit parameter names).

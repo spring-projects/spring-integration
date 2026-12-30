@@ -80,7 +80,7 @@ XML::
 
 <int:inbound-channel-adapter ref="source2" method="method2" channel="channel2">
     <int:poller cron="30 * 9-17 * * MON-FRI"/>
-</int:channel-adapter>
+</int:inbound-channel-adapter>
 ----
 ======
 
@@ -160,7 +160,7 @@ Java::
 ----
 public class MyPojo {
 
-    @ServiceActivator(channel = "channel1")
+    @ServiceActivator(inputChannel = "channel1")
     void handle(Object payload) {
         ...
     }
@@ -199,7 +199,7 @@ Java::
 ----
 public class MyPojo {
 
-    @ServiceActivator(channel = "channel1", poller = @Poller(fixedRate = "3000"))
+    @ServiceActivator(inputChannel = "channel1", poller = @Poller(fixedRate = "3000"))
     void handle(Object payload) {
         ...
     }

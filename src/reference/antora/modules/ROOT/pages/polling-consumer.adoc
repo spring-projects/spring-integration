@@ -128,7 +128,7 @@ StaticMessageHeaderAccessor.getAcknowledgmentCallback(received)
 ----
 
 If the `MessageSource` is wired into a `SourcePollingChannelAdapter`, when the poller thread returns to the adapter after the downstream flow completes, the adapter checks whether the acknowledgment has already been acknowledged and, if not, sets its status to `ACCEPT` it (or `REJECT` if the flow throws an exception).
-The status values are defined in the https://docs.spring.io/spring-integration/api/org/springframework/integration/support/AcknowledgmentCallback.Status.html[`AcknowledgmentCallback.Status` enumeration].
+The status values are defined in the https://docs.spring.io/spring-integration/api/org/springframework/integration/acks/AcknowledgmentCallback.Status.html[`AcknowledgmentCallback.Status` enumeration].
 
 Spring Integration provides `MessageSourcePollingTemplate` to perform ad-hoc polling of a `MessageSource`.
 This, too, takes care of setting `ACCEPT` or `REJECT` on the `AcknowledgmentCallback` when the `MessageHandler` callback returns (or throws an exception).

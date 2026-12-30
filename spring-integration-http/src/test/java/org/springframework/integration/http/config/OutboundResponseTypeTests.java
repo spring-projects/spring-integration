@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.http.config;
@@ -106,7 +107,7 @@ public class OutboundResponseTypeTests {
 					.configureMessageConverters((builder) ->
 							builder.configureMessageConvertersList((converters) -> {
 								converters.clear();
-								converters.add(new SerializingHttpMessageConverter("java.util.*"));
+								converters.add(new SerializingHttpMessageConverter());
 								converters.add(new StringHttpMessageConverter());
 							}));
 		}

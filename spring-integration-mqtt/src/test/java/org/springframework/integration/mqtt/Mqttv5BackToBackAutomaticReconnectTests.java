@@ -1,5 +1,6 @@
 /*
- * Copyright 2022-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -38,11 +39,13 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 /**
  * @author Lucas Bowler
  * @author Artem Bilan
+ * @author Jaehong Park
  *
  * @since 5.5.13
  */
 @SpringJUnitConfig
 @DirtiesContext
+@SuppressWarnings("removal")
 public class Mqttv5BackToBackAutomaticReconnectTests implements MosquittoContainerTest {
 
 	@Autowired

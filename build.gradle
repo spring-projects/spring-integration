@@ -58,7 +58,7 @@ allprojects {
             'https://docs.spring.io/spring-framework/docs/current/javadoc-api',
             'https://docs.spring.io/spring-amqp/docs/current/api/',
             'https://docs.spring.io/spring-data/data-mongo/docs/current/api/',
-            'https://docs.spring.io/spring-data/data-redis/docs/current/api/',
+            'https://docs.spring.io/spring-data/redis/reference/api/java/',
             'https://docs.spring.io/spring-ws/docs/current/api/'
     ] as String[]
 
@@ -78,9 +78,9 @@ allprojects {
 		dependencyManagement(platform(libs.com.google.protobuf.bom))
 		dependencyManagement(platform(libs.io.cloudevents.bom))
 		dependencyManagement(platform(libs.io.grpc.bom))
-		dependencyManagement(platform(libs.io.micrometer.bom))
+		dependencyManagement(enforcedPlatform(libs.io.micrometer.bom))
 		dependencyManagement(platform(libs.io.micrometer.tracing.bom))
-		dependencyManagement(platform(libs.io.projectreactor.bom))
+		dependencyManagement(enforcedPlatform(libs.io.projectreactor.bom))
 		dependencyManagement(platform(libs.apache.artemis.bom))
 		dependencyManagement(platform(libs.apache.camel.bom))
 		dependencyManagement(platform(libs.apache.groovy.bom))
@@ -88,7 +88,7 @@ allprojects {
 		dependencyManagement(platform(libs.org.jetbrains.kotlinx.coroutines.bom))
 		dependencyManagement(platform(libs.org.junit.bom))
 		dependencyManagement(platform(libs.org.mongodb.driver.bom))
-		dependencyManagement(platform(libs.spring.framework.bom))
+		dependencyManagement(enforcedPlatform(libs.spring.framework.bom))
 		dependencyManagement(platform(libs.spring.amqp.bom))
 		dependencyManagement(platform(libs.spring.data.bom))
 		dependencyManagement(platform(libs.spring.kafka.bom))
@@ -155,7 +155,7 @@ subprojects { subproject ->
 
     tasks.withType(JavaCompile).configureEach {
         options.fork = true
-        sourceCompatibility = JavaVersion.VERSION_17
+		options.release = 17
         options.encoding = 'UTF-8'
     }
 
@@ -260,9 +260,6 @@ subprojects { subproject ->
 				'--enable-native-access=ALL-UNNAMED',
 				'-XX:+HeapDumpOnOutOfMemoryError'
 
-		if (org.gradle.internal.os.OperatingSystem.current().isMacOsX()) {
-			systemProperty 'java.io.tmpdir', '/private/tmp'
-		}
 
 	}
 
@@ -271,26 +268,21 @@ subprojects { subproject ->
         toolVersion = project.hasProperty('checkstyleVersion') ? project.checkstyleVersion : '13.8.0'
     }
 
-    jar {
+    tasks.withType(Jar).configureEach {
         manifest {
             attributes(
                     'Implementation-Version': project.version,
-					'Build-Jdk-Spec': "${System.getProperty("java.specification.version")}",
+                    'Build-Jdk-Spec': System.getProperty('java.specification.version'),
                     'Implementation-Title': subproject.name,
                     'Implementation-Vendor-Id': subproject.group,
                     'Implementation-Vendor': 'Broadcom Inc.',
                     'Implementation-URL': linkHomepage,
-                    'Automatic-Module-Name': subproject.name.replace('-', '.')  // for Jigsaw
+                    'Automatic-Module-Name': subproject.name.replace('-', '.')
             )
         }
-
-        from("${rootProject.projectDir}/src/dist") {
-            include 'notice.txt'
-            into 'META-INF'
-            expand(copyright: new Date().format('yyyy'), version: project.version)
-        }
-        from("${rootProject.projectDir}") {
-            include 'LICENSE.txt'
+        from(rootProject.projectDir) {
+            include 'LICENSE'
+            include 'NOTICE'
             into 'META-INF'
         }
     }
@@ -479,13 +471,13 @@ tasks.register('distZip', Zip) {
 
     from('src/dist') {
         include 'readme.txt'
-        include 'notice.txt'
         into baseDir
         expand(copyright: new Date().format('yyyy'), version: project.version)
     }
 
     from("$project.rootDir") {
-        include 'LICENSE.txt'
+        include 'LICENSE'
+        include 'NOTICE'
         into baseDir
     }
 

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jms;
@@ -31,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Artem Bilan
  * @author Glenn Renfro
  * @author Sharang Gupta
+ * @author Tanishq Choudhary
  */
 public class DefaultJmsHeaderMapperTests {
 
@@ -127,6 +129,18 @@ public class DefaultJmsHeaderMapperTests {
 		Object value = jmsMessage.getObjectProperty("content_type");
 		assertThat(value).isNotNull();
 		assertThat(value).isEqualTo("foo");
+	}
+
+	@Test
+	void contentTypeRoundTripWithDefaultPropertyNames() throws JMSException {
+		Message<String> message = MessageBuilder.withPayload("test")
+				.setHeader(MessageHeaders.CONTENT_TYPE, "application/json")
+				.build();
+		DefaultJmsHeaderMapper mapper = new DefaultJmsHeaderMapper();
+		jakarta.jms.Message jmsMessage = new StubTextMessage();
+		mapper.fromHeaders(message.getHeaders(), jmsMessage);
+		assertThat(mapper.toHeaders(jmsMessage))
+				.containsEntry(MessageHeaders.CONTENT_TYPE, "application/json");
 	}
 
 	@Test

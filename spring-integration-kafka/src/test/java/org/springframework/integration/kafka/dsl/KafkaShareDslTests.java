@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.kafka.dsl;
@@ -49,11 +50,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringJUnitConfig
 @DirtiesContext
 @EmbeddedKafka(
+		brokerPropertiesLocation = "classpath:/kafka-broker.properties",
 		topics = KafkaShareDslTests.TEST_TOPIC,
 		partitions = 1,
 		brokerProperties = {
 				"share.coordinator.state.topic.replication.factor=1",
-				"share.coordinator.state.topic.min.isr=1"
+				"share.coordinator.state.topic.min.isr=1",
+				"share.coordinator.state.topic.num.partitions=1",
+				"group.share.min.heartbeat.interval.ms=500",
+				"group.share.heartbeat.interval.ms=500"
 		})
 public class KafkaShareDslTests {
 

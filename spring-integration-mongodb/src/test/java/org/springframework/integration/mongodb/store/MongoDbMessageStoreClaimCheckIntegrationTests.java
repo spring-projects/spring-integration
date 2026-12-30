@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mongodb.store;
@@ -103,6 +104,7 @@ class MongoDbMessageStoreClaimCheckIntegrationTests implements MongoDbContainerT
 	@Test
 	void objectPayloadConfigurable() {
 		ConfigurableMongoDbMessageStore messageStore = new ConfigurableMongoDbMessageStore(MONGO_DATABASE_FACTORY);
+		messageStore.addAllowedPatterns(Beverage.class.getName());
 		messageStore.setApplicationContext(this.testApplicationContext);
 		messageStore.afterPropertiesSet();
 		ClaimCheckInTransformer checkin = new ClaimCheckInTransformer(messageStore);

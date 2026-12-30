@@ -10,15 +10,16 @@ Subclasses need to implement the `doInvoke()` method, the definition of which fo
 [source,java]
 ----
 /**
- * Subclasses implement this method to apply behavior to the {@link MessageHandler} callback.execute()
- * invokes the handler method and returns its result, or null).
+ * Subclasses implement this method to apply behavior to the {@link MessageHandler}.
+ * <p>
+ * callback.execute() invokes the handler method and returns its result, or null.
+ *
  * @param callback Subclasses invoke the execute() method on this interface to invoke the handler method.
- * @param target The target handler.
- * @param message The message that will be sent to the handler.
+ * @param target   The target handler.
+ * @param message  The message that will be sent to the handler.
  * @return the result after invoking the {@link MessageHandler}.
- * @throws Exception
  */
-protected abstract Object doInvoke(ExecutionCallback callback, Object target, Message<?> message) throws Exception;
+protected abstract @Nullable Object doInvoke(ExecutionCallback callback, Object target, Message<?> message);
 ----
 
 The callback parameter is a convenience to avoid subclasses that deal with AOP directly.

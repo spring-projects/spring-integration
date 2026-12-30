@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -39,9 +40,11 @@ import static org.mockito.Mockito.verify;
  * in {@link Mqttv5PahoMessageHandler}.
  *
  * @author Glenn Renfro
+ * @author Jaehong Park
  *
  * @since 7.1
  */
+@SuppressWarnings("removal")
 public class Mqttv5ReconnectionConditionTests {
 
 	@Test

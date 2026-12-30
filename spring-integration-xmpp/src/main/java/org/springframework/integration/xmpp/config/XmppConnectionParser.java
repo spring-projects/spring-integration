@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.xmpp.config;
@@ -41,7 +42,7 @@ public class XmppConnectionParser extends AbstractSingleBeanDefinitionParser {
 			parserContext.getReaderContext().error("One of 'service-name' or 'user' attributes is required", element);
 		}
 
-		String[] attributes = {"user", "password", "resource", "host", "port", "service-name",
+		String[] attributes = {"user", "password", "resource", "host", "port", "service-name", "security-mode",
 				IntegrationNamespaceUtils.AUTO_STARTUP, IntegrationNamespaceUtils.PHASE};
 
 		for (String attribute : attributes) {

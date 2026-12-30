@@ -47,7 +47,7 @@ NOTE: The lock renewal can be done only if the lock is held by the current threa
 Starting with version 5.5.6, the `JdbcLockRegistry` supports automatic cache clean-up for unused `JdbcLock` instances via `JdbcLockRegistry.setCacheCapacity()`.
 The default value is `100_000`.
 See its Javadocs for more information.
-The cache can be also cleaned via `expireUnusedOlderThan(long age)` API.
+The cache can also be cleaned via `expireUnusedOlderThan(long age)` API.
 When all the cached `JdbcLock` instances are acquired, and none of them can be evicted, the `obtain(Object lockKey)` method throws a `CannotAcquireLockException`.
 Another `CannotAcquireLockException` is also thrown on an attempt to lock a not cached `JdbcLock`.
 A fresh `obtain(Object lockKey)` for that lock key should be called.
@@ -62,6 +62,9 @@ For example, an insert query for a PostgreSQL hint can be configured like this:
 ----
 lockRepository.setInsertQuery(lockRepository.getInsertQuery() + " ON CONFLICT DO NOTHING");
 ----
+
+Starting with version 7.2, the `DefaultLockRepository` adds this `ON CONFLICT DO NOTHING` hint to its default insert query on PostgreSQL, so a lost race for a lock no longer logs a duplicate key error in the database.
+A custom insert query is used as is.
 
 Starting with version 6.4, the `LockRepository.delete()` method return the result of removing ownership of a distributed lock.
 And the `JdbcLockRegistry.JdbcLock.unlock()` method throws `ConcurrentModificationException` if the ownership of the lock is expired.

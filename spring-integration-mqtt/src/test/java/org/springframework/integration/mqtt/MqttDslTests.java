@@ -1,5 +1,6 @@
 /*
- * Copyright 2018-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -41,11 +42,13 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * @author Artem Bilan
+ * @author Jaehong Park
  *
  * @since 5.1.2
  */
 @SpringJUnitConfig
 @DirtiesContext
+@SuppressWarnings("removal")
 public class MqttDslTests implements MosquittoContainerTest, TestApplicationContextAware {
 
 	@Autowired

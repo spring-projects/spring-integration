@@ -1,5 +1,6 @@
 /*
- * Copyright 2016-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.lock;
@@ -15,6 +16,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 
 import javax.sql.DataSource;
@@ -39,6 +41,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.awaitility.Awaitility.await;
 
 /**
  * @author Dave Syer
@@ -48,6 +51,8 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
  * @author Unseok Kim
  * @author Eddie Cho
  * @author Glenn Renfro
+ * @author Seunghyeon An
+ * @author Peter Isberg
  *
  * @since 4.3
  */
@@ -321,6 +326,69 @@ class JdbcLockRegistryTests {
 			assertThat(locked.get()).isTrue();
 
 		}
+	}
+
+	@Test
+	void testTryLockInterruptedWhileWaitingThrowsInterruptedException() throws Exception {
+		JdbcLockRegistry registry1 = new JdbcLockRegistry(this.client);
+		DefaultLockRepository client2 = new DefaultLockRepository(this.dataSource);
+		client2.setTransactionManager(this.transactionManager);
+		client2.afterPropertiesSet();
+		client2.afterSingletonsInstantiated();
+		JdbcLockRegistry registry2 = new JdbcLockRegistry(client2);
+		// Long enough that the interrupt reaches the waiter in its sleep between attempts, not in a JDBC call
+		registry2.setIdleBetweenTries(Duration.ofSeconds(10));
+		Lock lock1 = registry1.obtain("interruptedTryLock");
+		Lock lock2 = registry2.obtain("interruptedTryLock");
+		lock1.lockInterruptibly();
+		ExecutorService executorService = Executors.newSingleThreadExecutor();
+		try {
+			AtomicReference<Thread> waiter = new AtomicReference<>();
+			Future<Boolean> interruptedAfterTryLock = executorService.submit(() -> {
+				waiter.set(Thread.currentThread());
+				assertThatExceptionOfType(InterruptedException.class)
+						.isThrownBy(() -> lock2.tryLock(30, TimeUnit.SECONDS));
+				return Thread.currentThread().isInterrupted();
+			});
+			await().until(() -> isSleepingBetweenAttempts(waiter.get()));
+			waiter.get().interrupt();
+
+			// The interrupted status is restored, as lockInterruptibly() does
+			assertThat(interruptedAfterTryLock.get(10, TimeUnit.SECONDS)).isTrue();
+
+			lock1.unlock();
+			// Would time out if the interrupted waiter had kept the local lock
+			assertThat(lock2.tryLock(10, TimeUnit.SECONDS)).isTrue();
+			lock2.unlock();
+		}
+		finally {
+			executorService.shutdownNow();
+			client2.close();
+		}
+	}
+
+	/**
+	 * Tell whether the thread is in the {@link Thread#sleep} a {@link JdbcLockRegistry} lock takes between
+	 * attempts. An interrupt delivered there surfaces as an {@link InterruptedException} in the lock itself,
+	 * while one delivered during a JDBC call can be reported by the driver in its own way.
+	 */
+	private static boolean isSleepingBetweenAttempts(Thread thread) {
+		if (thread == null) {
+			return false;
+		}
+		StackTraceElement[] stack = thread.getStackTrace();
+		int caller = 0;
+		while (caller < stack.length && isJdkFrame(stack[caller])) {
+			caller++;
+		}
+		return caller > 0 && caller < stack.length
+				&& stack[caller].getClassName().startsWith(JdbcLockRegistry.class.getName() + "$")
+				&& stack[caller - 1].getClassName().equals(Thread.class.getName())
+				&& stack[caller - 1].getMethodName().equals("sleep");
+	}
+
+	private static boolean isJdkFrame(StackTraceElement frame) {
+		return frame.getClassName().startsWith("java.") || frame.getClassName().startsWith("jdk.");
 	}
 
 	@Test
@@ -714,6 +782,41 @@ class JdbcLockRegistryTests {
 				.havingCause()
 				.isInstanceOf(IllegalStateException.class)
 				.withMessageStartingWith("The lock 'lock1' was evicted from the exhausted cache due to its unused period for");
+	}
+
+	@Test
+	void evictedLockCannotBeAcquiredAfterSameKeyIsReobtained() {
+		DistributedLock evictedLock = this.registry.obtain("invoice-7");
+		this.registry.expireUnusedOlderThan(0);
+		DistributedLock freshLock = this.registry.obtain("invoice-7");
+		assertThat(freshLock).isNotSameAs(evictedLock);
+
+		DefaultLockRepository otherClient = new DefaultLockRepository(this.dataSource);
+		otherClient.setApplicationContext(this.context);
+		otherClient.afterPropertiesSet();
+		otherClient.afterSingletonsInstantiated();
+
+		try (otherClient) {
+			JdbcLockRegistry otherRegistry = new JdbcLockRegistry(otherClient);
+			freshLock.lock();
+			try {
+				assertThatExceptionOfType(CannotAcquireLockException.class)
+						.isThrownBy(evictedLock::lock)
+						.havingCause()
+						.isInstanceOf(IllegalStateException.class)
+						.withMessageStartingWith(
+								"The lock 'invoice-7' was evicted from the exhausted cache due to its unused period for");
+
+				assertThat(otherRegistry.obtain("invoice-7").tryLock()).isFalse();
+			}
+			finally {
+				freshLock.unlock();
+			}
+
+			DistributedLock otherLock = otherRegistry.obtain("invoice-7");
+			assertThat(otherLock.tryLock()).isTrue();
+			otherLock.unlock();
+		}
 	}
 
 	@Test

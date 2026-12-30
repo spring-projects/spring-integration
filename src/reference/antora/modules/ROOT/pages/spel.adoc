@@ -172,9 +172,9 @@ The following example shows how to do so:
 [source,xml]
 ----
 <int:spel-property-accessors>
-    <index-accessors>
+    <int:index-accessors>
         <beans:bean id="jsonIndex" class="org.springframework.integration.json.JacksonIndexAccessor"/>
-    </index-accessors>
+    </int:index-accessors>
 	<bean id="jsonPA" class="org.springframework.integration.json.JacksonPropertyAccessor"/>
 	<ref bean="fooPropertyAccessor"/>
 </int:spel-property-accessors>

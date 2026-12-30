@@ -100,7 +100,7 @@ If set to `false`, however, the entire `Message` is available as a source for pa
 +
 If no procedure parameters are passed in, this property defaults to `true`.
 This means that, by using a default `BeanPropertySqlParameterSourceFactory`, the bean properties of the payload are used as a source for parameter values for the stored procedure or stored function.
-Or, starting with version `6.5`, as keys if the mention payload is a `Map`.
+Or, starting with version `6.5`, as keys if the mentioned payload is a `Map`.
 +
 However, if procedure parameters are passed in, this property (by default) evaluates to `false`.
 `ProcedureParameter` lets SpEL Expressions be provided.
@@ -247,7 +247,7 @@ The following listing calls out the attributes that matter for a stored procedur
                                    ignore-column-meta-data="false"
                                    is-function="false"
                                    skip-undeclared-results=""                    <2>
-                                   return-value-required="false"                 <3>
+                                   return-value-required="false">                <3>
     <int:poller/>
     <int-jdbc:sql-parameter-definition name="" direction="IN"
                                                type="STRING"
@@ -329,6 +329,7 @@ The following listing calls out the attributes that matter for a stored procedur
 <int-jdbc:parameter name="" type="" value=""/>
 <int-jdbc:parameter name="" expression=""/>
 <int-jdbc:returning-resultset name="" row-mapper="" />
+</int-jdbc:stored-proc-outbound-gateway>
 ----
 
 <1> The receiving message channel of this endpoint.

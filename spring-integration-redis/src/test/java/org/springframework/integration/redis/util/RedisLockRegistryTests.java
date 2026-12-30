@@ -1,10 +1,12 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.redis.util;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Map;
@@ -18,11 +20,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -48,12 +53,14 @@ import org.springframework.integration.redis.util.RedisLockRegistry.RedisLockTyp
 import org.springframework.integration.support.locks.DistributedLock;
 import org.springframework.integration.test.util.TestUtils;
 import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -71,6 +78,8 @@ import static org.mockito.Mockito.mock;
  * @author Glenn Renfro
  * @author Jiandong Ma
  * @author Yordan Tsintsov
+ * @author Yingzi Zhang
+ * @author Peter Isberg
  *
  * @since 4.0
  *
@@ -167,6 +176,169 @@ class RedisLockRegistryTests implements RedisContainerTest {
 		}
 		registry.expireUnusedOlderThan(-1000);
 		assertThat(getRedisLockRegistryLocks(registry)).isEmpty();
+	}
+
+	@Test
+	void testTryLockWaitTimeIncludesWaitingForTheLocalLock() throws Exception {
+		RedisLockRegistry otherRegistry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		otherRegistry.setRedisLockType(testRedisLockType);
+		RedisLockRegistry registry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registry.setRedisLockType(testRedisLockType);
+		registry.setIdleBetweenTries(Duration.ofMillis(10));
+		Lock otherLock = otherRegistry.obtain("timedLock");
+		otherLock.lock();
+		ExecutorService executorService = Executors.newSingleThreadExecutor();
+		try {
+			Lock lock = registry.obtain("timedLock");
+			ReentrantLock localLock = TestUtils.getPropertyValue(lock, "localLock");
+			// Holds the local lock while it waits for the one in Redis
+			Future<Boolean> firstTryLock = executorService.submit(() -> lock.tryLock(300, TimeUnit.MILLISECONDS));
+			await().pollInterval(Duration.ofMillis(10)).until(localLock::isLocked);
+			long start = System.currentTimeMillis();
+			assertThat(lock.tryLock(400, TimeUnit.MILLISECONDS)).isFalse();
+			assertThat(System.currentTimeMillis() - start).isLessThan(600);
+			assertThat(firstTryLock.get(10, TimeUnit.SECONDS)).isFalse();
+		}
+		finally {
+			executorService.shutdownNow();
+			otherLock.unlock();
+			otherRegistry.destroy();
+			registry.destroy();
+		}
+	}
+
+	@Test
+	void testTryLockWaitTimeIsKeptAfterAnUnlockMessage() throws Exception {
+		RedisLockRegistry otherRegistry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		otherRegistry.setRedisLockType(testRedisLockType);
+		RedisLockRegistry registry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registry.setRedisLockType(testRedisLockType);
+		registry.setIdleBetweenTries(Duration.ofMillis(10));
+		Lock otherLock = otherRegistry.obtain("timedLock");
+		otherLock.lock();
+		ExecutorService executorService = Executors.newSingleThreadExecutor();
+		ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+		try {
+			Lock lock = registry.obtain("timedLock");
+			String lockKey = this.registryKey + ":timedLock";
+			long start = System.currentTimeMillis();
+			Future<Boolean> tryLock = executorService.submit(() -> lock.tryLock(400, TimeUnit.MILLISECONDS));
+			if (this.testRedisLockType == RedisLockType.PUB_SUB_LOCK) {
+				awaitWaitingForUnlockMessage(registry, lockKey);
+				// A late unlock message while the lock is still held, as when another client takes it first
+				String channel = this.registryKey + "-channel:" + lockKey;
+				scheduler.schedule(() -> createTemplate().convertAndSend(channel, lockKey),
+						start + 300 - System.currentTimeMillis(), TimeUnit.MILLISECONDS);
+			}
+			assertThat(tryLock.get(10, TimeUnit.SECONDS)).isFalse();
+			assertThat(System.currentTimeMillis() - start).isLessThan(600);
+		}
+		finally {
+			scheduler.shutdownNow();
+			executorService.shutdownNow();
+			otherLock.unlock();
+			otherRegistry.destroy();
+			registry.destroy();
+		}
+	}
+
+	private static void awaitWaitingForUnlockMessage(RedisLockRegistry registry, String lockKey) {
+		// The waiter adds its key only once the listener container has started, which waits for the subscription.
+		// The listener is created by the first waiter, so the nested path can still be missing at the first polls.
+		await().ignoreException(IllegalArgumentException.class)
+				.until(() -> TestUtils.<Map<String, ?>>getPropertyValue(registry, "unlockNotifyMessageListener.notifyMap")
+						.containsKey(lockKey));
+	}
+
+	@Test
+	void testTryLockInterruptedWhileWaitingThrowsInterruptedException() throws Exception {
+		RedisLockRegistry otherRegistry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		otherRegistry.setRedisLockType(testRedisLockType);
+		RedisLockRegistry registry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registry.setRedisLockType(testRedisLockType);
+		// Long enough that the interrupt reaches a spin lock waiter in its sleep between attempts, not in a Redis call
+		registry.setIdleBetweenTries(Duration.ofSeconds(10));
+		Lock otherLock = otherRegistry.obtain("interruptedTryLock");
+		otherLock.lock();
+		ExecutorService executorService = Executors.newSingleThreadExecutor();
+		try {
+			Lock lock = registry.obtain("interruptedTryLock");
+			AtomicReference<Thread> waiter = new AtomicReference<>();
+			Future<Boolean> interruptedAfterTryLock = executorService.submit(() -> {
+				waiter.set(Thread.currentThread());
+				assertThatExceptionOfType(InterruptedException.class)
+						.isThrownBy(() -> lock.tryLock(30, TimeUnit.SECONDS));
+				return Thread.currentThread().isInterrupted();
+			});
+			await().until(() -> isWaitingBetweenAttempts(waiter.get()));
+			waiter.get().interrupt();
+
+			// The interrupted status is restored, as lockInterruptibly() does
+			assertThat(interruptedAfterTryLock.get(10, TimeUnit.SECONDS)).isTrue();
+
+			otherLock.unlock();
+			// Would time out if the interrupted waiter had kept the local lock
+			assertThat(lock.tryLock(10, TimeUnit.SECONDS)).isTrue();
+			lock.unlock();
+		}
+		finally {
+			executorService.shutdownNow();
+			otherRegistry.destroy();
+			registry.destroy();
+		}
+	}
+
+	/**
+	 * Tell whether the thread waits between attempts in a {@link RedisLockRegistry} lock's own code: the
+	 * {@link Thread#sleep} of a spin lock or the wait for an unlock message of a pub-sub lock. An interrupt
+	 * delivered there surfaces as an {@link InterruptedException} in the lock itself, while one delivered
+	 * during a Redis command is reported by the driver as a runtime exception.
+	 */
+	private static boolean isWaitingBetweenAttempts(Thread thread) {
+		if (thread == null) {
+			return false;
+		}
+		StackTraceElement[] stack = thread.getStackTrace();
+		int caller = 0;
+		while (caller < stack.length && isJdkFrame(stack[caller])) {
+			caller++;
+		}
+		if (caller == 0 || caller == stack.length
+				|| !stack[caller].getClassName().startsWith(RedisLockRegistry.class.getName() + "$")) {
+
+			return false;
+		}
+		StackTraceElement waitFrame = stack[caller - 1];
+		String waitClass = waitFrame.getClassName();
+		String waitMethod = waitFrame.getMethodName();
+		return (waitClass.equals(Thread.class.getName()) && waitMethod.equals("sleep"))
+				|| (waitClass.equals(CompletableFuture.class.getName()) && waitMethod.equals("get"));
+	}
+
+	private static boolean isJdkFrame(StackTraceElement frame) {
+		return frame.getClassName().startsWith("java.") || frame.getClassName().startsWith("jdk.");
+	}
+
+	@Test
+	void testTryLockWithNegativeWaitTimeDoesNotWait() throws Exception {
+		RedisLockRegistry otherRegistry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		otherRegistry.setRedisLockType(testRedisLockType);
+		RedisLockRegistry registry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registry.setRedisLockType(testRedisLockType);
+		Lock otherLock = otherRegistry.obtain("timedLock");
+		otherLock.lock();
+		ExecutorService executorService = Executors.newSingleThreadExecutor();
+		try {
+			Lock lock = registry.obtain("timedLock");
+			Future<Boolean> tryLock = executorService.submit(() -> lock.tryLock(-1, TimeUnit.MILLISECONDS));
+			assertThat(tryLock.get(10, TimeUnit.SECONDS)).isFalse();
+		}
+		finally {
+			executorService.shutdownNow();
+			otherLock.unlock();
+			otherRegistry.destroy();
+			registry.destroy();
+		}
 	}
 
 	@Test
@@ -479,6 +651,36 @@ class RedisLockRegistryTests implements RedisContainerTest {
 		Thread.sleep(expireAfter * 2);
 		lock1.unlock();
 		registry.destroy();
+	}
+
+	@Test
+	void testReentrantLockKeepsOneRenewalTask() throws InterruptedException {
+		List<ScheduledFuture<?>> renewalTasks = new ArrayList<>();
+		ThreadPoolTaskScheduler renewalTaskScheduler = new ThreadPoolTaskScheduler() {
+
+			@Override
+			public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, Duration delay) {
+				ScheduledFuture<?> renewalTask = super.scheduleWithFixedDelay(task, delay);
+				renewalTasks.add(renewalTask);
+				return renewalTask;
+			}
+
+		};
+		renewalTaskScheduler.initialize();
+		RedisLockRegistry registry = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registry.setRenewalTaskScheduler(renewalTaskScheduler);
+		registry.setRedisLockType(testRedisLockType);
+		Lock lock = registry.obtain("reentrant");
+		lock.lock();
+		assertThat(lock.tryLock(1, TimeUnit.SECONDS)).isTrue();
+		assertThat(renewalTasks).hasSize(2);
+		assertThat(renewalTasks.get(0).isCancelled()).isTrue();
+		assertThat(renewalTasks.get(1).isCancelled()).isFalse();
+		lock.unlock();
+		lock.unlock();
+		assertThat(renewalTasks).allMatch(Future::isCancelled);
+		registry.destroy();
+		renewalTaskScheduler.destroy();
 	}
 
 	@Test

@@ -1,5 +1,6 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.syslog;
@@ -21,6 +22,7 @@ import org.springframework.util.Assert;
  * @author Duncan McIntyre
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 4.1.1
  *
@@ -60,7 +62,7 @@ public class RFC5424SyslogParser {
 				while (n >= 0 && line.charAt(n) == 0x00) {
 					n--;
 				}
-				line = line.substring(0, n);
+				line = line.substring(0, n + 1);
 				throw new IllegalStateException("Insufficient data; expected " + octetCount + " got " + (n + 1));
 			}
 			r.expect('<');
@@ -126,6 +128,7 @@ public class RFC5424SyslogParser {
 		int c = r.getc();
 
 		if (c == NILVALUE) {
+			r.expect(SPACE);
 			return null;
 		}
 
@@ -235,7 +238,7 @@ public class RFC5424SyslogParser {
 
 		public double readFraction() {
 			int val = 0;
-			int order = 0;
+			int order = 1;
 			while (isDigit()) {
 				val = (val * 10) + getInt(); // NOSONAR magic number
 				order *= 10; // NOSONAR magic number
@@ -245,7 +248,7 @@ public class RFC5424SyslogParser {
 		}
 
 		public boolean is(char c) {
-			return this.line.charAt(this.idx) == c;
+			return this.idx < this.line.length() && this.line.charAt(this.idx) == c;
 		}
 
 		public boolean was(char c) {

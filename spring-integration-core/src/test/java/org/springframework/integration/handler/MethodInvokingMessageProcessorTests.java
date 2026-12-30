@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.handler;
@@ -26,6 +27,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.DefaultLocale;
 
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.DirectFieldAccessor;
@@ -93,6 +95,7 @@ import static org.mockito.Mockito.when;
  * @author Gunnar Hillert
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  */
 @SuppressWarnings("unchecked")
 public class MethodInvokingMessageProcessorTests implements TestApplicationContextAware {
@@ -1046,6 +1049,19 @@ public class MethodInvokingMessageProcessorTests implements TestApplicationConte
 	}
 
 	@Test
+	@DefaultLocale("tr-TR")
+	public void lowercaseCompilerModeWithTurkishDefaultLocale() throws Exception {
+		MessagingMethodInvokerHelper helper =
+				new MessagingMethodInvokerHelper(new UseSpelInvokerBean(),
+						UseSpelInvokerBean.class.getDeclaredMethod("immediate", String.class), false);
+		helper.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		helper.process(new GenericMessage<>("Test"));
+		assertThat(TestUtils.<SpelCompilerMode>getPropertyValue(helper,
+				"handlerMethod.expression.configuration.compilerMode"))
+				.isEqualTo(SpelCompilerMode.IMMEDIATE);
+	}
+
+	@Test
 	public void testSingleMethodJson() throws Exception {
 		SingleMethodJsonWithSpELBean bean = new SingleMethodJsonWithSpELBean();
 		MessagingMethodInvokerHelper helper =
@@ -1499,6 +1515,11 @@ public class MethodInvokingMessageProcessorTests implements TestApplicationConte
 
 		@UseSpelInvoker("#{new Object()}")
 		public void buz(String buz) {
+			// empty
+		}
+
+		@UseSpelInvoker("immediate")
+		public void immediate(String payload) {
 			// empty
 		}
 

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.http.config;
@@ -133,7 +134,7 @@ public class HttpInboundGatewayParserTests {
 		MockHttpServletResponse response = new MockHttpServletResponse();
 		List<HttpMessageConverter<?>> converters = new ArrayList<>();
 		SerializingHttpMessageConverter serializingHttpMessageConverter =
-				new SerializingHttpMessageConverter("java.util.*");
+				new SerializingHttpMessageConverter();
 		serializingHttpMessageConverter.setSupportedMediaTypes(
 				Collections.singletonList(new MediaType("application", "my-serialized")));
 		converters.add(serializingHttpMessageConverter);

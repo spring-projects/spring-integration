@@ -1,5 +1,6 @@
 /*
- * Copyright 2018-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.kafka.dsl.kotlin
@@ -63,7 +64,7 @@ import java.util.stream.Stream
 
 @SpringJUnitConfig
 @DirtiesContext
-@EmbeddedKafka
+@EmbeddedKafka(brokerPropertiesLocation = "classpath:/kafka-broker.properties")
 class KafkaDslKotlinTests {
 
 	companion object {

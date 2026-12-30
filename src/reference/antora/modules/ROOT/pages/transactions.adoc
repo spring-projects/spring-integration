@@ -78,12 +78,12 @@ Any time you configure a Poller, you can provide transactional configuration by 
 [source,xml]
 ----
 <int:poller max-messages-per-poll="1" fixed-rate="1000">
-    <transactional transaction-manager="txManager"
-                   isolation="DEFAULT"
-                   propagation="REQUIRED"
-                   read-only="true"
-                   timeout="1000"/>
-</poller>
+    <int:transactional transaction-manager="txManager"
+                       isolation="DEFAULT"
+                       propagation="REQUIRED"
+                       read-only="true"
+                       timeout="1000"/>
+</int:poller>
 ----
 
 The preceding configuration looks similar to a native Spring transaction configuration.
@@ -105,12 +105,12 @@ The following example shows how to do so:
 [source,xml]
 ----
 <int:poller max-messages-per-poll="1" fixed-rate="10000">
-  <advice-chain>
+  <int:advice-chain>
     <ref bean="txAdvice"/>
     <ref bean="someOtherAdviceBean" />
     <beans:bean class="foo.bar.SampleAdvice"/>
-  </advice-chain>
-</poller>
+  </int:advice-chain>
+</int:poller>
 
 <tx:advice id="txAdvice" transaction-manager="txManager">
   <tx:attributes>

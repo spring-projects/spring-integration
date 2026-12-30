@@ -32,7 +32,7 @@ You can override this default strategy by providing a reference to a custom `Rel
 
 The Aggregation API consists of a number of classes:
 
-* The interface `MessageGroupProcessor`, and its subclasses: `MethodInvokingAggregatingMessageGroupProcessor` and `ExpressionEvaluatingMessageGroupProcessor`
+* The interface `MessageGroupProcessor`, and its subclasses: `MethodInvokingMessageGroupProcessor` and `ExpressionEvaluatingMessageGroupProcessor`
 * The `ReleaseStrategy` interface and its default implementation: `SimpleSequenceSizeReleaseStrategy`
 * The `CorrelationStrategy` interface and its default implementation: `HeaderAttributeCorrelationStrategy`
 
@@ -215,7 +215,7 @@ You can release partial sequences by using a `MessageGroupStoreReaper` together 
 
 Starting with version 6.5, the correlation handler can also be configured with a `discardIndividuallyOnExpiry` option to discard the whole group as a single message.
 Essentially, the payload of this message is a list of messages from the expired group.
-Works only if `sendPartialResultOnExpiry` is set to `false` (default) and `dicardChannel` is provided.
+Works only if `sendPartialResultOnExpiry` is set to `false` (default) and `discardChannel` is provided.
 
 IMPORTANT: To facilitate discarding of late-arriving messages, the aggregator must maintain the state about the group after it has been released.
 This can eventually cause out-of-memory conditions.
@@ -290,6 +290,28 @@ This implementation returns the value of one of the message headers (whose name 
 By default, the correlation strategy is a `HeaderAttributeCorrelationStrategy` that returns the value of the `CORRELATION_ID` header attribute.
 If you have a custom header name you would like to use for correlation, you can configure it on an instance of `HeaderAttributeCorrelationStrategy` and provide that as a reference for the aggregator's correlation strategy.
 
+[[untrusted-correlation-keys]]
+[IMPORTANT]
+====
+The correlation key should not be taken from untrusted data without validation.
+Correlating endpoints, such as the aggregator and resequencer, keep a `MessageGroup` for every unique correlation key.
+By default, the key is the `IntegrationMessageHeaderAccessor.CORRELATION_ID` header, or whatever a custom `CorrelationStrategy` reads from the message.
+When `group-timeout` (`group-timeout-expression`) or `empty-group-min-timeout` is configured, each group also has a task scheduled on the `TaskScheduler`.
+Therefore, if the correlation key is copied from an untrusted client, that client controls how much state the application retains.
+
+Such a value should not be mapped by the `HeaderMapper` (or should be removed with a `HeaderFilter`), or it should be replaced with a value from trusted data (for example, with a header enricher) before the message reaches the correlating endpoint.
+If the key must come from the client, it should be checked against a known, finite set of values (for example, with a `MessageFilter`).
+A pattern match, such as an `AllowListMessageHeaderSelector`, verifies only the format of the key and does not limit the number of distinct keys a client can send.
+See xref:security.adoc#trusting-data[Trusting Data] for more information about filtering and validating headers from untrusted sources.
+
+By default, a group is never removed on its own: an incomplete group waits for release, and a released aggregator group is kept (empty) to discard late messages.
+The lifetime of incomplete groups can be limited with `group-timeout` (`group-timeout-expression`), `expire-timeout` (`expire-duration`), or a `MessageGroupStoreReaper`, and released aggregator groups can be removed with `expire-groups-upon-completion`.
+These options limit how long a group is kept, not how many groups exist at once; only rejecting or replacing an untrusted key limits the number of groups.
+See xref:aggregator.adoc#agg-and-group-to[Aggregator and Group Timeout] and xref:aggregator.adoc#reaper[Managing State in an Aggregator] for more information.
+A persistent `MessageGroupStore` (for example, JDBC, Redis, or MongoDB) keeps the messages off the heap, but the scheduled group timeout tasks still remain in memory.
+See xref:message-store.adoc[Message Store] for more information.
+====
+
 [[lock-registry]]
 === Lock Registry
 
@@ -349,7 +371,7 @@ The following example shows an example of an aggregator:
 
 [source,xml]
 ----
-<channel id="inputChannel"/>
+<int:channel id="inputChannel"/>
 
 <int:aggregator id="myAggregator"                          <1>
         auto-startup="true"                                <2>
@@ -382,9 +404,9 @@ The following example shows an example of an aggregator:
         expire-groups-upon-timeout="true"                  <23>
 
         scheduler="taskScheduler" >                        <24>
-            <expire-transactional/>                        <25>
-            <expire-advice-chain/>                         <26>
-</aggregator>
+            <int:expire-transactional/>                    <25>
+            <int:expire-advice-chain/>                     <26>
+</int:aggregator>
 
 <int:channel id="outputChannel"/>
 
@@ -416,7 +438,7 @@ By default, it is a volatile in-memory store.
 See xref:message-store.adoc[Message Store] for more information.
 <7> The order of this aggregator when more than one handle is subscribed to the same `DirectChannel` (use for load-balancing purposes).
 Optional.
-<8> Indicates that expired messages should be aggregated and sent to the 'output-channel' or 'replyChannel' once their containing `MessageGroup` is expired (see https://docs.spring.io/spring-integration/api/org/springframework/integration/store/MessageGroupStore.html#expireMessageGroups-long[`MessageGroupStore.expireMessageGroups(long)`]).
+<8> Indicates that expired messages should be aggregated and sent to the 'output-channel' or 'replyChannel' once their containing `MessageGroup` is expired (see https://docs.spring.io/spring-integration/api/org/springframework/integration/store/MessageGroupStore.html#expireMessageGroups(long)[`MessageGroupStore.expireMessageGroups(long)`]).
 One way of expiring a `MessageGroup` is by configuring a `MessageGroupStoreReaper`.
 However, you can alternatively expire `MessageGroup` by calling `MessageGroupStore.expireMessageGroups(timeout)`.
 You can accomplish that through a Control Bus operation or, if you have a reference to the `MessageGroupStore` instance, by invoking `expireMessageGroups(timeout)`.
@@ -473,9 +495,10 @@ By default, an internal `DefaultLockRegistry` is used.
 Use of a distributed `LockRegistry`, such as the `ZookeeperLockRegistry`, ensures only one instance of the aggregator can operate on a group concurrently.
 See xref:redis.adoc#redis-lock-registry[Redis Lock Registry] or xref:zookeeper.adoc#zk-lock-registry[Zookeeper Lock Registry] for more information.
 <21> A timeout (in milliseconds) to force the `MessageGroup` complete when the `ReleaseStrategy` does not release the group when the current message arrives.
-This attribute provides a built-in time-based release strategy for the aggregator when there is a need to emit a partial result (or discard the group) if a new message does not arrive for the `MessageGroup` within the timeout which counts from the time the last message arrived.
+This attribute provides a built-in time-based release strategy for the aggregator when there is a need to emit a partial result (or discard the group) if no new message is added to the `MessageGroup` within the timeout, counted from the time the last message was added.
 To set up a timeout which counts from the time the `MessageGroup` was created see `group-timeout-expression` information.
-When a new message arrives at the aggregator, any existing `ScheduledFuture<?>` for its `MessageGroup` is canceled.
+When a new message is added to its `MessageGroup`, any existing `ScheduledFuture<?>` for that group is canceled.
+A discarded message (for example, a late-arriving one) does not cancel it.
 If the `ReleaseStrategy` returns `false` (meaning do not release) and `groupTimeout > 0`, a new task is scheduled to expire the group.
 We do not advise setting this attribute to zero (or a negative value).
 Doing so effectively disables the aggregator because every message group is immediately completed.
@@ -498,7 +521,7 @@ Late arriving messages start a new group.
 You can set this to `false` to complete the group but have its metadata remain so that late arriving messages are discarded.
 Empty groups can be expired later using a `MessageGroupStoreReaper` together with the `empty-group-min-timeout` attribute.
 It defaults to 'true'.
-<24> A `TaskScheduler` bean reference to schedule the `MessageGroup` to be forced complete if no new message arrives for the `MessageGroup` within the `groupTimeout`.
+<24> A `TaskScheduler` bean reference to schedule the `MessageGroup` to be forced complete if no new message is added to the `MessageGroup` within the `groupTimeout`.
 If not provided, the default scheduler (`taskScheduler`) registered in the `ApplicationContext` (`ThreadPoolTaskScheduler`) is used.
 This attribute does not apply if `group-timeout` or `group-timeout-expression` is not specified.
 <25> Since version 4.1.
@@ -914,6 +937,16 @@ Has a precedence over all other window options.
 By default, a window size is calculated from the first message in group and its `IntegrationMessageHeaderAccessor.SEQUENCE_SIZE` header.
 * `setWindowTimespan(Duration)` - is propagated to the `Flux.window(Duration)` or `windowTimeout(int, Duration)` depending on the window size configuration.
 * `setWindowConfigurer(Function<Flux<Message<?>>, Flux<Flux<Message<?>>>>)` - a function to apply a transformation into the grouped fluxes for any custom window operation not covered by the exposed options.
+
+With the default window size from the `IntegrationMessageHeaderAccessor.SEQUENCE_SIZE` header (and no `setWindowTimespan(Duration)`), a group is completed and its resources are released as soon as its window is closed.
+A later message with the same correlation key starts a new group.
+With all other window options, a group stays active for the whole lifetime of the `FluxAggregatorMessageHandler`, so they are better suited for a limited set of correlation keys.
+
+A group failure (e.g. a missing or non-positive window size) is logged and only this group is discarded; the aggregation for other groups continues.
+A message for which the `CorrelationStrategy` returns `null` is rejected with an exception from the `handleMessage()` call.
+
+IMPORTANT: The `IntegrationMessageHeaderAccessor.CORRELATION_ID` and `IntegrationMessageHeaderAccessor.SEQUENCE_SIZE` headers are trusted by the `FluxAggregatorMessageHandler`.
+If messages come from untrusted sources, make sure such headers are not mapped from external messages, or configure an explicit `CorrelationStrategy` and window options.
 
 Since this component is a `MessageHandler` implementation it can simply be used as a `@Bean` definition together with a `@ServiceActivator` messaging annotation.
 With Java DSL it can be used from the `.handle()` EIP-method.

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mail.inbound;
@@ -26,9 +27,24 @@ import static org.mockito.Mockito.when;
  * @author Oleg Zhurakousky
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Glenn Renfro
  *
  */
 public class Pop3MailReceiverTests implements TestApplicationContextAware {
+
+	@Test
+	void toStringMasksPassword() {
+		assertThat(new Pop3MailReceiver("pop3://user:secret@mail.example.com/INBOX").toString())
+				.isEqualTo("pop3://user:*****@mail.example.com/INBOX")
+				.doesNotContain("secret");
+	}
+
+	@Test
+	void toStringMasksPasswordFromHostUserPasswordConstructor() {
+		assertThat(new Pop3MailReceiver("mail.example.com", "user", "secret").toString())
+				.contains("user:*****@mail.example.com")
+				.doesNotContain("secret");
+	}
 
 	@Test
 	public void receiveAndDelete() throws Exception {

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.aggregator;
@@ -38,6 +39,7 @@ import org.springframework.util.Assert;
  * @author Artem Bilan
  * @author Trung Pham
  * @author Glenn Renfro
+ * @author Dmytro Shubchynskyi
  *
  * @see AbstractCorrelatingMessageHandler
  */
@@ -109,17 +111,14 @@ public class CorrelatingMessageBarrier extends AbstractMessageHandler implements
 				MessageGroup group = this.store.getMessageGroup(key);
 				//group might be removed by another thread
 				if (group != null && this.releaseStrategy.canRelease(group)) {
-					Message<?> nextMessage = null;
 					Iterator<Message<?>> messages = group.getMessages().iterator();
 					if (messages.hasNext()) {
-						nextMessage = messages.next();
+						Message<?> nextMessage = messages.next();
 						this.store.removeMessagesFromGroup(key, nextMessage);
 						logger.debug(LogMessage.format("Released message for key [%s]: %s.", key, nextMessage));
+						return (Message<Object>) nextMessage;
 					}
-					else {
-						remove(key);
-					}
-					return (Message<Object>) nextMessage;
+					remove(key);
 				}
 			}
 		}

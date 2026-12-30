@@ -1,10 +1,12 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.http.config;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.w3c.dom.Element;
 
@@ -37,6 +39,7 @@ import org.springframework.util.xml.DomUtils;
  * @author Gary Russell
  * @author Biju Kunjummen
  * @author Artem Bilan
+ * @author Yingzi Zhang
  */
 public class HttpInboundEndpointParser extends AbstractSingleBeanDefinitionParser {
 
@@ -226,7 +229,7 @@ public class HttpInboundEndpointParser extends AbstractSingleBeanDefinitionParse
 
 		String methods = element.getAttribute("supported-methods");
 		if (StringUtils.hasText(methods)) {
-			requestMappingDefBuilder.addPropertyValue("methodNames", methods.toUpperCase());
+			requestMappingDefBuilder.addPropertyValue("methodNames", methods.toUpperCase(Locale.ROOT));
 		}
 
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(requestMappingDefBuilder, element, "path", "pathPatterns");

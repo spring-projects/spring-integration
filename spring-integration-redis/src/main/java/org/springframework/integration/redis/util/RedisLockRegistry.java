@@ -1,5 +1,6 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.redis.util;
@@ -103,6 +104,10 @@ import org.springframework.util.ReflectionUtils;
  * @author Yordan Tsintsov
  * @author Glenn Renfro
  * @author Jiwoo Lee
+ * @author Yingzi Zhang
+ * @author Li Yifan
+ * @author Seunghyeon An
+ * @author Peter Isberg
  *
  * @since 4.0
  *
@@ -567,15 +572,23 @@ public final class RedisLockRegistry
 
 		@Override
 		public boolean tryLock(Duration waitTime, Duration ttl) throws InterruptedException {
+			long start = System.currentTimeMillis();
 			if (!this.localLock.tryLock(waitTime.toMillis(), TimeUnit.MILLISECONDS)) {
 				return false;
 			}
 			try {
-				boolean acquired = tryRedisLock(waitTime.toMillis(), ttl.toMillis());
+				// The wait for the local lock counts toward the wait time, and a time of -1 would mean waiting forever
+				long remainingTime = Math.max(0, waitTime.toMillis() - (System.currentTimeMillis() - start));
+				boolean acquired = tryRedisLock(remainingTime, ttl.toMillis());
 				if (!acquired) {
 					this.localLock.unlock();
 				}
 				return acquired;
+			}
+			catch (InterruptedException e) {
+				this.localLock.unlock();
+				Thread.currentThread().interrupt();
+				throw e;
 			}
 			catch (Exception e) {
 				this.localLock.unlock();
@@ -585,9 +598,15 @@ public final class RedisLockRegistry
 		}
 
 		private boolean tryRedisLock(long time, long expireAfter) throws ExecutionException, InterruptedException {
-			if (!RedisLockRegistry.this.locks.containsKey(this.key)) {
-				throw new IllegalStateException("The lock '" + this.key + "' was evicted from the exhausted cache. " +
-						"Obtain a fresh one from " + RedisLockRegistry.this);
+			RedisLockRegistry.this.lock.lock();
+			try {
+				if (RedisLockRegistry.this.locks.get(this.key) != this) {
+					throw new IllegalStateException("The lock '" + this.key + "' was evicted from the exhausted cache. " +
+							"Obtain a fresh one from " + RedisLockRegistry.this);
+				}
+			}
+			finally {
+				RedisLockRegistry.this.lock.unlock();
 			}
 			final boolean acquired = tryRedisLockInner(time, expireAfter);
 			if (acquired) {
@@ -596,6 +615,12 @@ public final class RedisLockRegistry
 				}
 				this.lockedAt = System.currentTimeMillis();
 				if (RedisLockRegistry.this.renewalTaskScheduler != null) {
+					ScheduledFuture<?> outerRenewFuture = this.renewFuture;
+					if (outerRenewFuture != null) {
+						// A reentrant acquisition replaces the renewal task of the outer one.
+						// Don't interrupt a renewal in progress: the task starts right away when scheduled.
+						outerRenewFuture.cancel(false);
+					}
 					Duration delay = Duration.ofMillis(expireAfter / 3);
 					this.renewFuture =
 							RedisLockRegistry.this.renewalTaskScheduler.scheduleWithFixedDelay(() ->
@@ -836,7 +861,9 @@ public final class RedisLockRegistry
 					}
 					try {
 						//if short expireAfter key expire for ttl, no received unlock msg
-						long waitTime = time >= 0 ? time : RedisLockRegistry.this.expireAfter.toMillis();
+						long waitTime = time >= 0
+								? Math.max(0, expiredTime - System.currentTimeMillis())
+								: RedisLockRegistry.this.expireAfter.toMillis();
 						future.get(waitTime, TimeUnit.MILLISECONDS);
 					}
 					catch (TimeoutException ignore) {

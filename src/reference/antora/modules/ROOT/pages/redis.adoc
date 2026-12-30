@@ -82,7 +82,7 @@ Once an instance of `RedisConnectionFactory` exists, the `RedisTemplate` can be 
 === Using `RedisTemplate`
 
 As with other template classes in Spring (such as `JdbcTemplate` and `JmsTemplate`) `RedisTemplate` is a helper class that simplifies Redis data access code.
-For more information about `RedisTemplate` and its variations (such as `StringRedisTemplate`) see the https://docs.spring.io/spring-data/data-redis/docs/current/reference/html/[Spring Data Redis documentation].
+For more information about `RedisTemplate` and its variations (such as `StringRedisTemplate`) see the https://docs.spring.io/spring-data/redis/reference/[Spring Data Redis documentation].
 
 The following example shows how to create an instance of `RedisTemplate` in Java:
 
@@ -313,6 +313,35 @@ These attributes are mutually exclusive.
 
 [[redis-queue-inbound-channel-adapter]]
 === Redis Queue Inbound Channel Adapter
+
+[[redis-queue-deserialization]]
+==== Queue Deserialization
+
+`RedisQueueMessageDrivenEndpoint`, `RedisQueueInboundGateway`, and `RedisQueueOutboundGateway` use `AllowListJdkSerializationRedisSerializer` by default.
+For the outbound gateway, the restriction applies when deserializing replies.
+The serializer uses the Java serialization wire format and permits these class patterns by default:
+
+* `java.lang.*`
+* `java.util.*`
+* `java.time.*`
+* `org.springframework.messaging.MessageHeaders`
+* `org.springframework.messaging.support.*`
+* `org.springframework.integration.message.*`
+* `org.springframework.integration.support.MutableMessage*`
+
+The underlying converter also always permits arrays, primitives, `String`, and `Number` types.
+Other payload or header classes must be explicitly allowed with `addAllowedPatterns(String... patterns)` on the endpoint before processing messages.
+
+Patterns can name a class or use `*` at the beginning or end of a class name.
+Allow only trusted types, including the types nested in payloads and headers; an unrestricted `*` removes the protection.
+An unlisted class causes deserialization to fail with a `SerializationException`.
+
+Endpoint allowed patterns apply only to the default serializer.
+When supplying a custom `RedisSerializer` through `setSerializer()` or the XML `serializer` attribute, configure its restrictions directly.
+For example, a `StringRedisSerializer` is suitable when both producers and consumers exchange strings rather than Java-serialized messages.
+The queue outbound channel adapter and the Redis message stores retain their existing serializer defaults.
+
+==== Inbound Adapter Configuration
 
 Spring Integration 3.0 introduced a queue inbound channel adapter to "`pop`" messages from a Redis list.
 By default, it uses "`right pop`", but can be configured to use "`left pop`" instead.
@@ -593,7 +622,7 @@ The following example defines a Redis message store and uses it in a channel wit
 
 <int:channel id="somePersistentQueueChannel">
     <int:queue message-store="redisMessageStore"/>
-<int:channel>
+</int:channel>
 ----
 
 The keys used to store the data have the form: `<storeBeanName>:<channelId>` (in the preceding example, `redisMessageStore:somePersistentQueueChannel`).
@@ -625,7 +654,7 @@ The following example shows how to declare such a bean:
 
 [source,xml]
 ----
-<bean name="metadataStore" class="o.s.i.redis.store.metadata.RedisMetadataStore">
+<bean name="metadataStore" class="o.s.i.redis.metadata.RedisMetadataStore">
     <constructor-arg name="connectionFactory" ref="redisConnectionFactory"/>
 </bean>
 ----
@@ -1255,7 +1284,7 @@ XML::
 <int-redis:queue-inbound-gateway
         request-channel=""  <1>
         reply-channel=""  <2>
-        executor=""  <3>
+        task-executor=""  <3>
         reply-timeout=""  <4>
         connection-factory=""  <5>
         queue=""  <6>
@@ -1412,7 +1441,7 @@ ReactiveRedisStreamMessageProducer messageProducer =
 <2> A `StreamReceiver.StreamReceiverOptions` to consume redis stream using reactive infrastructure.
 <3> A `SmartLifecycle` attribute to specify whether this endpoint should start automatically after the application context starts or not.
 It defaults to `true`.
-If `false`, `RedisStreamMessageProducer` should be started manually `messageProducer.start()`.
+If `false`, `ReactiveRedisStreamMessageProducer` should be started manually `messageProducer.start()`.
 <4> If `false`, received messages are not auto acknowledged.
 The acknowledgement of the message will be deferred to the client-consuming message.
 It defaults to `true`.

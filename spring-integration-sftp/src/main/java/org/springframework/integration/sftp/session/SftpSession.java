@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.sftp.session;
@@ -198,8 +199,32 @@ public class SftpSession implements Session<SftpClient.DirEntry> {
 			this.sftpClient.rename(pathFrom, pathTo, SftpClient.CopyMode.Overwrite);
 		}
 		else {
-			remove(pathTo);
-			this.sftpClient.rename(pathFrom, pathTo);
+			try {
+				this.sftpClient.rename(pathFrom, pathTo);
+			}
+			catch (SftpException ex) {
+				// Before SFTP v5, a rename onto an existing file is rejected.
+				// Remove the target file and retry only for a failure status which may mean that.
+				int status = ex.getStatus();
+				if (pathFrom.equals(pathTo)
+						|| (status != SftpConstants.SSH_FX_FAILURE
+						&& status != SftpConstants.SSH_FX_FILE_ALREADY_EXISTS)
+						|| !removeRenameTarget(pathTo, ex)) {
+
+					throw ex;
+				}
+				this.sftpClient.rename(pathFrom, pathTo);
+			}
+		}
+	}
+
+	private boolean removeRenameTarget(String pathTo, SftpException renameException) {
+		try {
+			return remove(pathTo);
+		}
+		catch (IOException ex) {
+			renameException.addSuppressed(ex);
+			return false;
 		}
 	}
 

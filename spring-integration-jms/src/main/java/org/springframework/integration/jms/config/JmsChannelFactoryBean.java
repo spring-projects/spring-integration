@@ -1,10 +1,12 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jms.config;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Executor;
 
 import jakarta.jms.ConnectionFactory;
@@ -45,6 +47,7 @@ import org.springframework.util.StringUtils;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -212,7 +215,7 @@ public class JmsChannelFactoryBean extends AbstractFactoryBean<AbstractJmsChanne
 		Assert.hasText(cacheLevelName, "The 'cacheLevelName' must not be empty");
 		Assert.isTrue(this.messageDriven, "'cacheLevelName' is allowed only in case of 'messageDriven = true'");
 		Assert.state(this.cacheLevel == null, "'cacheLevelName' and 'cacheLevel' are mutually exclusive");
-		this.cacheLevelName = cacheLevelName.toUpperCase();
+		this.cacheLevelName = cacheLevelName.toUpperCase(Locale.ROOT);
 	}
 
 	public void setCacheLevel(Integer cacheLevel) {

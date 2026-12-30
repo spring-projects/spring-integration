@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.config;
@@ -17,6 +18,7 @@ import org.springframework.util.StringUtils;
  * @author Dave Syer
  * @author Gunnar Hillert
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 2.0
  *
@@ -33,7 +35,7 @@ public class JdbcOutboundGatewayParser extends AbstractConsumerEndpointParser {
 		if ((refToDataSourceSet && refToJdbcOperationsSet) || (!refToDataSourceSet && !refToJdbcOperationsSet)) {
 			parserContext.getReaderContext().error(
 					"Exactly one of the attributes data-source or "
-							+ "simple-jdbc-operations should be set for the JDBC outbound-gateway", element);
+							+ "jdbc-operations should be set for the JDBC outbound-gateway", element);
 		}
 
 		String selectQuery = IntegrationNamespaceUtils.getTextFromAttributeOrNestedElement(element, "query",

@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.aggregator;
@@ -93,6 +94,7 @@ import org.springframework.util.ObjectUtils;
  * @author Meherzad Lahewala
  * @author Jayadev Sirimamilla
  * @author Ngoc Nhan
+ * @author WooSeung Kim
  *
  * @since 2.0
  */
@@ -571,13 +573,13 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 
 	private boolean processMessageForGroup(Message<?> message, Object correlationKey, UUID groupIdUuid, Lock lock) {
 		boolean noOutput = true;
-		cancelScheduledFutureIfAny(correlationKey, groupIdUuid, true);
 		MessageGroup messageGroup = this.messageStore.getMessageGroup(correlationKey);
 		if (this.sequenceAware) {
 			messageGroup = new SequenceAwareMessageGroup(messageGroup);
 		}
 
 		if (!messageGroup.isComplete() && messageGroup.canAdd(message)) {
+			cancelScheduledFutureIfAny(correlationKey, groupIdUuid, true);
 			MessageGroup messageGroupToLog = messageGroup;
 			this.logger.trace(() -> "Adding message to group [ " + messageGroupToLog + "]");
 			messageGroup = store(correlationKey, message);
@@ -596,7 +598,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 					afterRelease(messageGroup, completedMessages);
 				}
 				if (!isExpireGroupsUponCompletion() && this.minimumTimeoutForEmptyGroups > 0) {
-					removeEmptyGroupAfterTimeout(groupIdUuid, this.minimumTimeoutForEmptyGroups);
+					removeEmptyGroupAfterTimeout(correlationKey, groupIdUuid, this.minimumTimeoutForEmptyGroups);
 				}
 			}
 			else {
@@ -628,9 +630,6 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 			String condition = this.groupConditionSupplier.apply(message, messageGroupToUse.getCondition());
 			this.messageStore.setGroupCondition(messageGroupToUse.getGroupId(), condition);
 			messageGroupToUse = this.messageStore.getMessageGroup(messageGroupToUse.getGroupId());
-			if (this.sequenceAware) {
-				messageGroupToUse = new SequenceAwareMessageGroup(messageGroupToUse);
-			}
 		}
 
 		return messageGroupToUse;
@@ -640,7 +639,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 		return false;
 	}
 
-	private void removeEmptyGroupAfterTimeout(UUID groupId, long timeout) {
+	private void removeEmptyGroupAfterTimeout(Object correlationKey, UUID groupId, long timeout) {
 		ScheduledFuture<?> scheduledFuture =
 				getTaskScheduler()
 						.schedule(() -> {
@@ -654,13 +653,22 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 									 * Obtain a fresh state for group from the MessageStore,
 									 * since it could be changed while we have waited for lock.
 									 */
-									MessageGroup groupNow = this.messageStore.getMessageGroup(groupId);
-									boolean removeGroup = groupNow.size() == 0 &&
-											groupNow.getLastModified()
-													<= (System.currentTimeMillis() - this.minimumTimeoutForEmptyGroups);
-									if (removeGroup) {
-										this.logger.debug(() -> "Removing empty group: " + groupId);
-										remove(groupNow);
+									MessageGroup groupNow = this.messageStore.getMessageGroup(correlationKey);
+									if (groupNow.size() == 0) {
+										long remaining = groupNow.getLastModified() + this.minimumTimeoutForEmptyGroups
+												- System.currentTimeMillis();
+										if (remaining <= 0) {
+											this.logger.debug(() -> "Removing empty group: " + groupId);
+											remove(groupNow);
+										}
+										else {
+											/*
+											 * The task may fire slightly earlier than the wall clock
+											 * or the group may have been modified meanwhile:
+											 * check it again when it is old enough.
+											 */
+											removeEmptyGroupAfterTimeout(correlationKey, groupId, remaining);
+										}
 									}
 								}
 								finally {
@@ -671,7 +679,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 								Thread.currentThread().interrupt();
 								this.logger.debug(() -> "Thread was interrupted while trying to obtain lock."
 										+ "Rescheduling empty MessageGroup [ " + groupId + "] for removal.");
-								removeEmptyGroupAfterTimeout(groupId, timeout);
+								removeEmptyGroupAfterTimeout(correlationKey, groupId, timeout);
 							}
 
 						}, Instant.now().plusMillis(timeout));
@@ -1061,6 +1069,7 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 			 */
 			super(messageGroup.getMessages(), null, messageGroup.getGroupId(), messageGroup.getTimestamp(),
 					messageGroup.isComplete(), true);
+			setLastReleasedMessageSequenceNumber(messageGroup.getLastReleasedMessageSequenceNumber());
 			if (messageGroup instanceof SimpleMessageGroup simpleMessageGroup) {
 				this.sourceGroup = simpleMessageGroup;
 			}
@@ -1074,9 +1083,15 @@ public abstract class AbstractCorrelatingMessageHandler extends AbstractMessageP
 		 * supersede the given message based on its sequence id. This can be helpful to
 		 * avoid ending up with sequences larger than their required sequence size or
 		 * sequences that are missing certain sequence numbers.
+		 * Released messages are no longer in the group, so a sequence number at or below
+		 * the last released one is rejected as well.
 		 */
 		@Override
 		public boolean canAdd(Message<?> message) {
+			int sequenceNumber = StaticMessageHeaderAccessor.getSequenceNumber(message);
+			if (sequenceNumber > 0 && sequenceNumber <= getLastReleasedMessageSequenceNumber()) {
+				return false;
+			}
 			if (this.size() == 0) {
 				return true;
 			}

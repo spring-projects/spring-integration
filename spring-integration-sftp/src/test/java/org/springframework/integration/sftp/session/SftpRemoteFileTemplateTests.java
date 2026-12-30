@@ -1,9 +1,11 @@
 /*
- * Copyright 2014-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.sftp.session;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
@@ -44,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
  * @author Darryl Smith
  * @author Glenn Renfro
  * @author Adam Yang
+ * @author WooSeung Kim
  *
  * @since 4.1
  */
@@ -171,6 +174,64 @@ public class SftpRemoteFileTemplateTests extends SftpTestSupport implements Test
 		oldVersionSession.close();
 
 		factory.destroy();
+	}
+
+	@Test
+	public void renameWithOldSftpVersionKeepsTargetOnFailureAndReplacesItOnSuccess() throws IOException {
+		DefaultSftpSessionFactory factory = new DefaultSftpSessionFactory(false);
+		factory.setHost("localhost");
+		factory.setPort(port);
+		factory.setUser("user");
+		factory.setPassword("password");
+		factory.setAllowUnknownKeys(true);
+		factory.setSftpVersionSelector(SftpVersionSelector.MINIMUM);
+
+		File source = new File(getSourceRemoteDirectory(), "sftpSource2.txt");
+		File target = new File(getSourceRemoteDirectory(), "subSftpSource/subSftpSource1.txt");
+		try (SftpSession session = factory.getSession()) {
+			assertThatExceptionOfType(SftpException.class)
+					.isThrownBy(() -> session.rename("sftpSource/noSuchFile.txt", "sftpSource/sftpSource2.txt"));
+			assertThat(source).hasContent("source2");
+
+			session.rename("sftpSource/sftpSource2.txt", "sftpSource/subSftpSource/subSftpSource1.txt");
+		}
+		finally {
+			factory.destroy();
+		}
+		assertThat(source).doesNotExist();
+		assertThat(target).hasContent("source2");
+	}
+
+	@Test
+	public void appendWithTemporaryFileNameAndOldSftpVersion() {
+		DefaultSftpSessionFactory factory = new DefaultSftpSessionFactory(false);
+		factory.setHost("localhost");
+		factory.setPort(port);
+		factory.setUser("user");
+		factory.setPassword("password");
+		factory.setAllowUnknownKeys(true);
+		factory.setSftpVersionSelector(SftpVersionSelector.MINIMUM);
+		SftpRemoteFileTemplate template = new SftpRemoteFileTemplate(factory);
+		DefaultFileNameGenerator fileNameGenerator = new DefaultFileNameGenerator();
+		fileNameGenerator.setExpression("'appended.txt'");
+		fileNameGenerator.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		template.setFileNameGenerator(fileNameGenerator);
+		template.setRemoteDirectoryExpression(new LiteralExpression("sftpTarget/"));
+		template.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		template.afterPropertiesSet();
+		assertThat(template.isUseTemporaryFileName()).isTrue();
+
+		try {
+			template.append(new GenericMessage<>("abc"));
+			template.append(new GenericMessage<>("def"));
+
+			SftpClient.DirEntry[] files = template.list("sftpTarget/appended.txt");
+			assertThat(files).hasSize(1);
+			assertThat(files[0].getAttributes().getSize()).isEqualTo(6);
+		}
+		finally {
+			factory.destroy();
+		}
 	}
 
 	@Test

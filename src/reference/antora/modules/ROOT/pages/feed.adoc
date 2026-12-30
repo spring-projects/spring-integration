@@ -77,9 +77,9 @@ Java::
 [source, java, role="secondary"]
 ----
 @Bean
-@InboundChannelAdapter(inputChannel = "fromFeed")
+@InboundChannelAdapter(channel = "fromFeed")
 public FeedEntryMessageSource feedEntrySource() {
-    return new FeedEntryMessageSource("https://feeds.bbci.co.uk/news/rss.xml", "metadataKey");
+    return new FeedEntryMessageSource(UrlResource.from("https://feeds.bbci.co.uk/news/rss.xml"), "metadataKey");
 }
 ----
 

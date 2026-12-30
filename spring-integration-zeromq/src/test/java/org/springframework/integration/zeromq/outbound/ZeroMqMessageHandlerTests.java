@@ -1,10 +1,12 @@
 /*
- * Copyright 2020-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.zeromq.outbound;
 
 import java.time.Duration;
+import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -110,35 +112,44 @@ public class ZeroMqMessageHandlerTests implements TestApplicationContextAware {
 		subSocket.close();
 	}
 
-	@Test
+	/*
+	 * On macOS a wildcard bind to a random port may succeed even if another process (e.g. Gradle)
+	 * already listens on the same loopback port, and then 'localhost' connections go to that process.
+	 * Each attempt uses new random ports and a unique proxy name, since the proxy is stopped asynchronously.
+	 */
+	@RetryingTest(10)
 	void testMessageHandlerForPushPullOverProxy() {
 		ZeroMqProxy proxy = new ZeroMqProxy(Z_CONTEXT);
-		proxy.setBeanName("pullPushProxy");
+		proxy.setBeanName("pullPushProxy-" + UUID.randomUUID());
 		proxy.afterPropertiesSet();
 		proxy.start();
 
-		await().until(() -> proxy.getBackendPort() > 0);
+		try (ZMQ.Socket pullSocket = Z_CONTEXT.createSocket(SocketType.PULL)) {
+			await().until(proxy::isRunning);
 
-		ZMQ.Socket pullSocket = Z_CONTEXT.createSocket(SocketType.PULL);
-		pullSocket.setReceiveTimeOut(20_000);
-		pullSocket.connect("tcp://localhost:" + proxy.getBackendPort());
+			pullSocket.setReceiveTimeOut(5_000);
+			pullSocket.connect("tcp://localhost:" + proxy.getBackendPort());
 
-		ZeroMqMessageHandler messageHandler =
-				new ZeroMqMessageHandler(Z_CONTEXT, "tcp://localhost:" + proxy.getFrontendPort(), SocketType.PUSH);
-		messageHandler.setBeanFactory(TEST_INTEGRATION_CONTEXT);
-		messageHandler.setMessageConverter(new ByteArrayMessageConverter());
-		messageHandler.afterPropertiesSet();
-		messageHandler.start();
+			ZeroMqMessageHandler messageHandler =
+					new ZeroMqMessageHandler(Z_CONTEXT, "tcp://localhost:" + proxy.getFrontendPort(), SocketType.PUSH);
+			messageHandler.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+			messageHandler.setMessageConverter(new ByteArrayMessageConverter());
+			messageHandler.afterPropertiesSet();
+			messageHandler.start();
 
-		Message<?> testMessage = new GenericMessage<>("test".getBytes());
-		messageHandler.handleMessage(testMessage).subscribe();
+			try {
+				Message<?> testMessage = new GenericMessage<>("test".getBytes());
+				messageHandler.handleMessage(testMessage).subscribe();
 
-		assertThat(pullSocket.recvStr()).isEqualTo("test");
-
-		messageHandler.destroy();
-		pullSocket.close();
-		proxy.stop();
-		proxy.destroy();
+				assertThat(pullSocket.recvStr()).isEqualTo("test");
+			}
+			finally {
+				messageHandler.destroy();
+			}
+		}
+		finally {
+			proxy.destroy();
+		}
 	}
 
 	@Test

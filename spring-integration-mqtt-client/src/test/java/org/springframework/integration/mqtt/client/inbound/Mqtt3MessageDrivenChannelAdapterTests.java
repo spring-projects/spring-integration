@@ -1,11 +1,14 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt.client.inbound;
 
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import com.hivemq.client.internal.mqtt.message.publish.mqtt3.Mqtt3PublishViewBuilder;
@@ -28,17 +31,23 @@ import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.config.EnableIntegration;
 import org.springframework.integration.mqtt.client.MqttContainerTest;
 import org.springframework.integration.mqtt.client.core.Mqtt3ClientManager;
+import org.springframework.integration.mqtt.client.event.Mqtt3MessageConversionFailedEvent;
 import org.springframework.integration.mqtt.client.event.MqttSubscribedEvent;
 import org.springframework.integration.mqtt.client.support.MqttHeaders;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
+import static org.awaitility.Awaitility.await;
 
 /**
  * @author Jiandong Ma
+ * @author WooSeung Kim
+ * @author Akshit Khandelwal
  *
  * @since 7.2
  */
@@ -58,11 +67,45 @@ class Mqtt3MessageDrivenChannelAdapterTests implements MqttContainerTest {
 
 	static final CountDownLatch petDeviceTopicSubscribedLatch = new CountDownLatch(1);
 
+	static final String ALARM_DEVICE_TOPIC = "mqtt-v3-inbound-alarm-device";
+
+	static final CountDownLatch alarmDeviceTopicSubscribedLatch = new CountDownLatch(1);
+
+	static final String LAMP_DEVICE_TOPIC = "mqtt-v3-inbound-lamp-device";
+
+	static final CountDownLatch lampDeviceTopicSubscribedLatch = new CountDownLatch(1);
+
+	static final BlockingQueue<Mqtt3MessageConversionFailedEvent> lampDeviceConversionFailedEvents =
+			new LinkedBlockingQueue<>();
+
+	static final String DOOR_DEVICE_TOPIC = "mqtt-v3-inbound-door-device";
+
+	static final BlockingQueue<MqttSubscribedEvent> doorDeviceSubscribedEvents = new LinkedBlockingQueue<>();
+
+	static final String WINDOW_DEVICE_TOPIC = "mqtt-v3-inbound-window-device";
+
+	static final BlockingQueue<MqttSubscribedEvent> windowDeviceSubscribedEvents = new LinkedBlockingQueue<>();
+
 	@Autowired
 	QueueChannel carDeviceOutputChannel;
 
 	@Autowired
 	QueueChannel petDeviceOutputChannel;
+
+	@Autowired
+	QueueChannel alarmDeviceOutputChannel;
+
+	@Autowired
+	Mqtt3MessageDrivenChannelAdapter doorDeviceInboundChannelAdapter;
+
+	@Autowired
+	QueueChannel doorDeviceOutputChannel;
+
+	@Autowired
+	Mqtt3MessageDrivenChannelAdapter windowDeviceInboundChannelAdapter;
+
+	@Autowired
+	QueueChannel windowDeviceOutputChannel;
 
 	static Mqtt3BlockingClient mqtt3TestClient;
 
@@ -128,6 +171,91 @@ class Mqtt3MessageDrivenChannelAdapterTests implements MqttContainerTest {
 				.satisfies(SimpleAcknowledgment::acknowledge); // manual ack
 	}
 
+	@Test
+	void testSubscriptionSurvivesUnhandledException() throws InterruptedException {
+		// Ensure subscription done first.
+		boolean subscribed = alarmDeviceTopicSubscribedLatch.await(10000, TimeUnit.MILLISECONDS);
+		assertThat(subscribed).isTrue();
+		// Given
+		mqtt3TestClient.publishWith().topic(ALARM_DEVICE_TOPIC)
+				.payload("rejected-alarm".getBytes())
+				.qos(MqttQos.AT_LEAST_ONCE)
+				.send();
+		mqtt3TestClient.publishWith().topic(ALARM_DEVICE_TOPIC)
+				.payload("accepted-alarm".getBytes())
+				.qos(MqttQos.AT_LEAST_ONCE)
+				.send();
+		// When
+		Message<?> alarmDeviceMessage = alarmDeviceOutputChannel.receive(10000);
+		// Then
+		assertThat(alarmDeviceMessage)
+				.extracting(Message::getPayload)
+				.isEqualTo("accepted-alarm");
+	}
+
+	@Test
+	void testConversionFailureIsAcknowledgedAndEmitted() throws InterruptedException {
+		// Ensure subscription done first.
+		boolean subscribed = lampDeviceTopicSubscribedLatch.await(10000, TimeUnit.MILLISECONDS);
+		assertThat(subscribed).isTrue();
+		// Given
+		mqtt3TestClient.publishWith().topic(LAMP_DEVICE_TOPIC)
+				.payload("lamp-payload".getBytes())
+				.qos(MqttQos.AT_LEAST_ONCE)
+				.send();
+		// When
+		Mqtt3MessageConversionFailedEvent event = lampDeviceConversionFailedEvents.poll(10, TimeUnit.SECONDS);
+		// Then
+		assertThat(event)
+				.extracting(Mqtt3MessageConversionFailedEvent::getCause)
+				.isInstanceOf(MessageConversionException.class);
+		assertThat(event)
+				.extracting(Mqtt3MessageConversionFailedEvent::getMqttPublish)
+				.returns("lamp-payload".getBytes(), Mqtt3Publish::getPayloadAsBytes)
+				// already acknowledged by the adapter
+				.satisfies(mqttPublish -> assertThatIllegalStateException().isThrownBy(mqttPublish::acknowledge));
+	}
+
+	@Test
+	void testStartRightAfterStopSubscribesAgain() throws InterruptedException {
+		// Ensure subscription done first.
+		assertThat(doorDeviceSubscribedEvents.poll(10, TimeUnit.SECONDS)).isNotNull();
+		// Given: started again before the broker acknowledges the unsubscribe
+		this.doorDeviceInboundChannelAdapter.stop();
+		this.doorDeviceInboundChannelAdapter.start();
+		assertThat(doorDeviceSubscribedEvents.poll(10, TimeUnit.SECONDS)).isNotNull();
+		// When
+		mqtt3TestClient.publishWith().topic(DOOR_DEVICE_TOPIC)
+				.payload("door-opened".getBytes())
+				.qos(MqttQos.AT_LEAST_ONCE)
+				.send();
+		// Then
+		assertThat(this.doorDeviceOutputChannel.receive(10000))
+				.extracting(Message::getPayload)
+				.isEqualTo("door-opened");
+	}
+
+	@Test
+	void testStopRightAfterStartUnsubscribes() throws InterruptedException {
+		// Given: stopped before the broker acknowledges the subscribe
+		this.windowDeviceInboundChannelAdapter.start();
+		this.windowDeviceInboundChannelAdapter.stop();
+		assertThat(windowDeviceSubscribedEvents.poll(10, TimeUnit.SECONDS)).isNotNull();
+		await().untilFalse(this.windowDeviceInboundChannelAdapter.isSubscribed);
+		// When
+		mqtt3TestClient.publishWith().topic(WINDOW_DEVICE_TOPIC)
+				.payload("window-opened".getBytes())
+				.qos(MqttQos.AT_LEAST_ONCE)
+				.send();
+		// Then
+		assertThat(this.windowDeviceOutputChannel.receive(1000)).isNull();
+	}
+
+	// No message converter in this test can produce this type from the MQTT payload
+	record LampState(String state) {
+
+	}
+
 	@Configuration(proxyBeanMethods = false)
 	@EnableIntegration
 	static class Config {
@@ -174,6 +302,65 @@ class Mqtt3MessageDrivenChannelAdapterTests implements MqttContainerTest {
 			return adapter;
 		}
 
+		@Bean
+		QueueChannel alarmDeviceOutputChannel() {
+			return new QueueChannel();
+		}
+
+		@Bean
+		Mqtt3MessageDrivenChannelAdapter alarmDeviceInboundChannelAdapter(Mqtt3ClientManager mqtt3ClientManager,
+				QueueChannel alarmDeviceOutputChannel) {
+
+			var adapter = new Mqtt3MessageDrivenChannelAdapter(mqtt3ClientManager, ALARM_DEVICE_TOPIC);
+			adapter.setPayloadType(String.class);
+			adapter.setOutputChannel((message, timeout) -> {
+				if ("rejected-alarm".equals(message.getPayload())) {
+					throw new IllegalStateException("The alarm is rejected");
+				}
+				return alarmDeviceOutputChannel.send(message, timeout);
+			});
+			return adapter;
+		}
+
+		@Bean
+		Mqtt3MessageDrivenChannelAdapter lampDeviceInboundChannelAdapter(Mqtt3ClientManager mqtt3ClientManager) {
+			var adapter = new Mqtt3MessageDrivenChannelAdapter(mqtt3ClientManager, LAMP_DEVICE_TOPIC);
+			adapter.setPayloadType(LampState.class);
+			adapter.setManualAck(true);
+			adapter.setOutputChannel(new QueueChannel());
+			return adapter;
+		}
+
+		@Bean
+		QueueChannel doorDeviceOutputChannel() {
+			return new QueueChannel();
+		}
+
+		@Bean
+		Mqtt3MessageDrivenChannelAdapter doorDeviceInboundChannelAdapter(Mqtt3ClientManager mqtt3ClientManager,
+				QueueChannel doorDeviceOutputChannel) {
+
+			var adapter = new Mqtt3MessageDrivenChannelAdapter(mqtt3ClientManager, DOOR_DEVICE_TOPIC);
+			adapter.setPayloadType(String.class);
+			adapter.setOutputChannel(doorDeviceOutputChannel);
+			return adapter;
+		}
+
+		@Bean
+		QueueChannel windowDeviceOutputChannel() {
+			return new QueueChannel();
+		}
+
+		@Bean
+		Mqtt3MessageDrivenChannelAdapter windowDeviceInboundChannelAdapter(Mqtt3ClientManager mqtt3ClientManager,
+				QueueChannel windowDeviceOutputChannel) {
+
+			var adapter = new Mqtt3MessageDrivenChannelAdapter(mqtt3ClientManager, WINDOW_DEVICE_TOPIC);
+			adapter.setAutoStartup(false);
+			adapter.setOutputChannel(windowDeviceOutputChannel);
+			return adapter;
+		}
+
 		@EventListener
 		void mqttEvents(MqttSubscribedEvent event) {
 			String beanName = ((Mqtt3MessageDrivenChannelAdapter) event.getSource()).getBeanName();
@@ -183,6 +370,23 @@ class Mqtt3MessageDrivenChannelAdapterTests implements MqttContainerTest {
 			else if (beanName.equals("petDeviceInboundChannelAdapter")) {
 				petDeviceTopicSubscribedLatch.countDown();
 			}
+			else if (beanName.equals("alarmDeviceInboundChannelAdapter")) {
+				alarmDeviceTopicSubscribedLatch.countDown();
+			}
+			else if (beanName.equals("lampDeviceInboundChannelAdapter")) {
+				lampDeviceTopicSubscribedLatch.countDown();
+			}
+			else if (beanName.equals("doorDeviceInboundChannelAdapter")) {
+				doorDeviceSubscribedEvents.add(event);
+			}
+			else if (beanName.equals("windowDeviceInboundChannelAdapter")) {
+				windowDeviceSubscribedEvents.add(event);
+			}
+		}
+
+		@EventListener
+		void conversionFailedEvents(Mqtt3MessageConversionFailedEvent event) {
+			lampDeviceConversionFailedEvents.add(event);
 		}
 
 	}

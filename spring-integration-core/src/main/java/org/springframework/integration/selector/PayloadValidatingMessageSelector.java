@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.selector;
@@ -9,10 +10,10 @@ import java.util.stream.Collectors;
 import org.springframework.core.log.LogAccessor;
 import org.springframework.integration.core.MessageSelector;
 import org.springframework.messaging.Message;
+import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
-import org.springframework.validation.SimpleErrors;
 import org.springframework.validation.SmartValidator;
 import org.springframework.validation.Validator;
 
@@ -37,6 +38,7 @@ import org.springframework.validation.Validator;
  *
  * @author Sharang Gupta
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 7.2
  *
@@ -93,7 +95,7 @@ public class PayloadValidatingMessageSelector implements MessageSelector {
 			}
 			return this.acceptUnsupportedPayloads;
 		}
-		Errors errors = new SimpleErrors(payload);
+		Errors errors = new BeanPropertyBindingResult(payload, "payload");
 		if (this.validator instanceof SmartValidator smartValidator) {
 			smartValidator.validate(payload, errors, this.validationHints);
 		}

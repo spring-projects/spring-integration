@@ -1,5 +1,6 @@
 /*
- * Copyright 2016-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.lock;
@@ -9,6 +10,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
 import javax.sql.DataSource;
 
@@ -21,6 +24,7 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.core.log.LogAccessor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -50,6 +54,8 @@ import org.springframework.util.Assert;
  * @author Alexandre Strubel
  * @author Ruslan Stelmachenko
  * @author Eddie Cho
+ * @author Gabriel Hall
+ * @author Lachezar Balev
  *
  * @since 4.3
  */
@@ -69,6 +75,8 @@ public class DefaultLockRepository
 	private final JdbcTemplate template;
 
 	private final AtomicBoolean started = new AtomicBoolean();
+
+	private final Lock insertQueryLock = new ReentrantLock();
 
 	private String prefix = DEFAULT_TABLE_PREFIX;
 
@@ -132,6 +140,8 @@ public class DefaultLockRepository
 	private TransactionTemplate readCommittedTransactionTemplate;
 
 	private boolean checkDatabaseOnStart = true;
+
+	private volatile boolean insertQueryResolved;
 
 	/**
 	 * Constructor that initializes the client id that will be associated for
@@ -226,12 +236,10 @@ public class DefaultLockRepository
 	 * The {@link #getInsertQuery()} can be used as a template for customization.
 	 * The default query is
 	 * {@code INSERT INTO %sLOCK (REGION, LOCK_KEY, CLIENT_ID, CREATED_DATE, EXPIRED_AFTER) VALUES (?, ?, ?, ?, ?)}.
-	 * For example, a PostgreSQL {@code ON CONFLICT DO NOTHING} hint can be provided like this:
-	 * <pre class="code">
-	 * {@code
-	 *  lockRepository.setInsertQuery(lockRepository.getInsertQuery() + " ON CONFLICT DO NOTHING");
-	 * }
-	 * </pre>
+	 * On PostgreSQL, the default query gets an {@code ON CONFLICT DO NOTHING} hint;
+	 * a custom query is used as is.
+	 * If needed, the database vendor is detected lazily on the first {@link #acquire(String, Duration)},
+	 * not during bean initialization.
 	 * @param insertQuery the insert query for a lock record.
 	 * @since 6.1
 	 * @see #getInsertQuery()
@@ -239,6 +247,7 @@ public class DefaultLockRepository
 	 */
 	public void setInsertQuery(String insertQuery) {
 		this.insertQuery = insertQuery;
+		this.insertQueryResolved = true;
 	}
 
 	/**
@@ -386,7 +395,7 @@ public class DefaultLockRepository
 
 					try {
 						currentTime = currentTime();
-						return this.template.update(this.insertQuery, this.region, lock, this.id,
+						return this.template.update(resolveInsertQuery(), this.region, lock, this.id,
 								currentTime, currentTime.plus(ttlDuration)) > 0;
 					}
 					catch (DataIntegrityViolationException ex) {
@@ -432,6 +441,33 @@ public class DefaultLockRepository
 
 	private static LocalDateTime currentTime() {
 		return LocalDateTime.now(ZoneOffset.UTC);
+	}
+
+	/**
+	 * Add a vendor-specific hint to the default insert query, if any.
+	 * Performed lazily, and not in the {@link #afterPropertiesSet()},
+	 * to avoid a database interaction during bean initialization.
+	 * @return the insert query to use.
+	 */
+	private String resolveInsertQuery() {
+		if (!this.insertQueryResolved) {
+			this.insertQueryLock.lock();
+			try {
+				if (!this.insertQueryResolved) {
+					String databaseVendor =
+							this.template.execute((ConnectionCallback<String>) connection ->
+									connection.getMetaData().getDatabaseProductName());
+					if ("PostgreSQL".equals(databaseVendor)) {
+						this.insertQuery += " ON CONFLICT DO NOTHING";
+					}
+					this.insertQueryResolved = true;
+				}
+			}
+			finally {
+				this.insertQueryLock.unlock();
+			}
+		}
+		return this.insertQuery;
 	}
 
 }

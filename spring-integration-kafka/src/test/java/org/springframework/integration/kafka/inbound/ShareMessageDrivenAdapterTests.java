@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.kafka.inbound;
@@ -60,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
  * @since 7.2
  */
 @EmbeddedKafka(
+		brokerPropertiesLocation = "classpath:/kafka-broker.properties",
 		topics = {
 				ShareMessageDrivenAdapterTests.EXPLICIT_TOPIC,
 				ShareMessageDrivenAdapterTests.MANUAL_TOPIC,
@@ -72,7 +74,10 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 		partitions = 1,
 		brokerProperties = {
 				"share.coordinator.state.topic.replication.factor=1",
-				"share.coordinator.state.topic.min.isr=1"
+				"share.coordinator.state.topic.min.isr=1",
+				"share.coordinator.state.topic.num.partitions=1",
+				"group.share.min.heartbeat.interval.ms=500",
+				"group.share.heartbeat.interval.ms=500"
 		})
 class ShareMessageDrivenAdapterTests implements TestApplicationContextAware {
 

@@ -1,5 +1,6 @@
 /*
- * Copyright 2022-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -47,9 +48,11 @@ import static org.awaitility.Awaitility.await;
 /**
  * @author Artem Vozhdayenko
  * @author Artem Bilan
+ * @author Jaehong Park
  *
  * @since 6.0
  */
+@SuppressWarnings("removal")
 class ClientManagerBackToBackTests implements MosquittoContainerTest {
 
 	static final long QUIESCENT_TIMEOUT = 1L;

@@ -59,7 +59,7 @@ This default behavior was not appropriate in a truly asynchronous environment, s
 You can reinstate the previous default behavior by setting the `so-timeout` attribute on the client connection factory to 10000 milliseconds.
 =====
 
-Starting with version 5.4, multiple outbound channel adapters and one `TcpInboundChannelAdapter` can share the same connection factory.
+Starting with version 5.4, multiple outbound channel adapters and one `TcpReceivingChannelAdapter` can share the same connection factory.
 This allows an application to support both request/reply and arbitrary server -> client messaging.
 See xref:ip/tcp-gateways.adoc[TCP Gateways] for more information.
 

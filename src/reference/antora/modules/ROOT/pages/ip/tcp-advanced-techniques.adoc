@@ -181,7 +181,7 @@ serverFactory.setTcpSocketSupport(new DefaultTcpSocketSupport() {
 
 (When you use XML configuration, provide a reference to your bean by setting the `socket-support` attribute).
 
-When you use NIO, provide a custom `TcpNioSslConnectionSupport` implementation to post-process the `SSLEngine`, as the following example shows:
+When you use NIO, provide a custom `TcpNioConnectionSupport` implementation to post-process the `SSLEngine`, as the following example shows:
 
 [source, java]
 ----

@@ -1,5 +1,6 @@
 /*
- * Copyright 2016-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.lock;
@@ -57,6 +58,9 @@ import org.springframework.util.Assert;
  * @author Myeonghyeon Lee
  * @author Eddie Cho
  * @author Jiwoo Lee
+ * @author Li Yifan
+ * @author Seunghyeon An
+ * @author Peter Isberg
  *
  * @since 4.3
  */
@@ -344,6 +348,11 @@ public class JdbcLockRegistry implements ExpirableLockRegistry<DistributedLock>,
 				catch (TransientDataAccessException | TransactionTimedOutException | TransactionSystemException ex) {
 					// try again
 				}
+				catch (InterruptedException ex) {
+					this.delegate.unlock();
+					Thread.currentThread().interrupt();
+					throw ex;
+				}
 				catch (Exception ex) {
 					this.delegate.unlock();
 					rethrowAsLockException(ex);
@@ -352,10 +361,16 @@ public class JdbcLockRegistry implements ExpirableLockRegistry<DistributedLock>,
 		}
 
 		private boolean doLock(Duration ttl) {
-			if (!JdbcLockRegistry.this.locks.containsKey(this.key)) {
-				throw new IllegalStateException("The lock '" + this.key + "' was evicted from the exhausted cache " +
-						"due to its unused period for " + (System.currentTimeMillis() - this.lastUsed) +
-						" milliseconds. Obtain a fresh one from " + JdbcLockRegistry.this);
+			JdbcLockRegistry.this.lock.lock();
+			try {
+				if (JdbcLockRegistry.this.locks.get(this.key) != this) {
+					throw new IllegalStateException("The lock '" + this.key + "' was evicted from the exhausted cache " +
+							"due to its unused period for " + (System.currentTimeMillis() - this.lastUsed) +
+							" milliseconds. Obtain a fresh one from " + JdbcLockRegistry.this);
+				}
+			}
+			finally {
+				JdbcLockRegistry.this.lock.unlock();
 			}
 			boolean acquired = JdbcLockRegistry.this.client.acquire(this.path, ttl);
 			if (acquired) {

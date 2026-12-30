@@ -1,10 +1,13 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.store;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletionService;
 import java.util.concurrent.CountDownLatch;
@@ -13,15 +16,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.integration.channel.QueueChannel;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.GenericMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.spy;
 
@@ -29,6 +35,8 @@ import static org.mockito.Mockito.spy;
  * @author Dave Syer
  * @author Gary Russell
  * @author Artem Bilan
+ * @author I-Chung Wang
+ * @author Yingzi Zhang
  *
  * @since 2.0
  */
@@ -110,11 +118,103 @@ public class MessageGroupQueueTests {
 	}
 
 	@Test
+	void timedOfferWithoutTimeToWaitAddsMessageIfThereIsRoom() throws InterruptedException {
+		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "offerGroup", 1);
+		assertThat(queue.offer(new GenericMessage<>("accepted"), 0, TimeUnit.MILLISECONDS)).isTrue();
+		assertThat(queue.offer(new GenericMessage<>("rejected"), 0, TimeUnit.MILLISECONDS)).isFalse();
+		assertThat(queue.size()).isEqualTo(1);
+	}
+
+	@Test
+	void timedOfferWithoutTimeToWaitAddsMessageToUnboundedQueue() throws InterruptedException {
+		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "offerGroup");
+		assertThat(queue.offer(new GenericMessage<>("accepted"), 0, TimeUnit.MILLISECONDS)).isTrue();
+		assertThat(queue.size()).isEqualTo(1);
+	}
+
+	@Test
 	public void testPutAndTake() throws Exception {
 		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "FOO");
 		queue.put(new GenericMessage<>("foo"));
 		Message<?> result = queue.take();
 		assertThat(result).isNotNull();
+	}
+
+	@Test
+	void drainToWithoutLimitOnEmptyQueueReturnsNothing() {
+		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "drainGroup");
+		List<Message<?>> drained = new ArrayList<>();
+
+		assertThat(queue.drainTo(drained)).isZero();
+		assertThat(drained).isEmpty();
+	}
+
+	@Test
+	void drainToWithoutLimitDrainsAllMessagesInOrder() throws InterruptedException {
+		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "drainGroup");
+		queue.put(new GenericMessage<>("first"));
+		queue.put(new GenericMessage<>("second"));
+		queue.put(new GenericMessage<>("third"));
+		List<Message<?>> drained = new ArrayList<>();
+
+		assertThat(queue.drainTo(drained)).isEqualTo(3);
+		assertThat(drained).extracting("payload").containsExactly("first", "second", "third");
+		assertThat(queue.size()).isZero();
+	}
+
+	@Test
+	void drainToWithLimitKeepsRemainingMessagesInQueue() throws InterruptedException {
+		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "drainGroup");
+		queue.put(new GenericMessage<>("first"));
+		queue.put(new GenericMessage<>("second"));
+		queue.put(new GenericMessage<>("third"));
+		List<Message<?>> drained = new ArrayList<>();
+
+		assertThat(queue.drainTo(drained, 2)).isEqualTo(2);
+		assertThat(drained).extracting("payload").containsExactly("first", "second");
+		assertThat(queue.size()).isEqualTo(1);
+		assertThat(queue.poll()).extracting(Message::getPayload).isEqualTo("third");
+	}
+
+	@Test
+	void clearOnStoreBackedQueueChannelReturnsAllMessages() {
+		QueueChannel channel = new QueueChannel(new MessageGroupQueue(new SimpleMessageStore(), "clearGroup"));
+		channel.send(new GenericMessage<>("first"));
+		channel.send(new GenericMessage<>("second"));
+
+		assertThat(channel.clear()).extracting("payload").containsExactly("first", "second");
+		assertThat(channel.getQueueSize()).isZero();
+	}
+
+	@Test
+	void clearOnFullStoreBackedQueueChannelLetsInAllWaitingSenders() {
+		ReentrantLock lock = new ReentrantLock();
+		MessageGroupQueue queue = new MessageGroupQueue(new SimpleMessageStore(), "clearGroup", 2, lock);
+		QueueChannel channel = new QueueChannel(queue);
+		channel.send(new GenericMessage<>("first"));
+		channel.send(new GenericMessage<>("second"));
+		ExecutorService exec = Executors.newFixedThreadPool(2);
+		try {
+			exec.execute(() -> channel.send(new GenericMessage<>("third")));
+			exec.execute(() -> channel.send(new GenericMessage<>("fourth")));
+			await().until(() -> waitingForRoom(queue, lock) == 2);
+
+			assertThat(channel.clear()).extracting("payload").containsExactly("first", "second");
+			await().untilAsserted(() -> assertThat(channel.getQueueSize()).isEqualTo(2));
+		}
+		finally {
+			exec.shutdownNow();
+		}
+	}
+
+	private static int waitingForRoom(MessageGroupQueue queue, ReentrantLock lock) {
+		lock.lock();
+		try {
+			return lock.getWaitQueueLength(queue.getMessageStoreNotFull());
+		}
+		finally {
+			lock.unlock();
+		}
 	}
 
 	@Test

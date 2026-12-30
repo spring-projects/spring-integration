@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.ftp.outbound;
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.logging.Log;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.net.ftp.FTPReply;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -223,11 +225,16 @@ public class FtpOutboundTests implements TestApplicationContextAware {
 					FileCopyUtils.copy(fis, new FileOutputStream(fileName));
 					return true;
 				});
-				when(ftpClient.rename(Mockito.anyString(), Mockito.anyString())).thenAnswer(invocation -> {
-					File file = new File((String) invocation.getArgument(0));
-					File renameToFile = new File((String) invocation.getArgument(1));
+				AtomicReference<String> renameFrom = new AtomicReference<>();
+				when(ftpClient.rnfr(Mockito.anyString())).thenAnswer(invocation -> {
+					renameFrom.set(invocation.getArgument(0));
+					return FTPReply.FILE_ACTION_PENDING;
+				});
+				when(ftpClient.rnto(Mockito.anyString())).thenAnswer(invocation -> {
+					File file = new File(renameFrom.get());
+					File renameToFile = new File((String) invocation.getArgument(0));
 					file.renameTo(renameToFile);
-					return true;
+					return FTPReply.FILE_ACTION_OK;
 				});
 				String[] files = new File("remote-test-dir").list();
 				Collection<FTPFile> ftpFiles = new ArrayList<>();

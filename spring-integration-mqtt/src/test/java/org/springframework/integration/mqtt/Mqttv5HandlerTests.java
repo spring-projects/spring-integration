@@ -1,5 +1,6 @@
 /*
- * Copyright 2026-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -34,9 +35,11 @@ import static org.mockito.Mockito.verify;
  * conversion path.
  *
  * @author Deng Pan
+ * @author Jaehong Park
  *
  * @since 7.1
  */
+@SuppressWarnings("removal")
 class Mqttv5HandlerTests {
 
 	@Test

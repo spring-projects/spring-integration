@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.amqp.config;
@@ -17,11 +18,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.parsing.BeanDefinitionParsingException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.support.ClassPathXmlApplicationContext;
+import org.springframework.context.support.GenericXmlApplicationContext;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.integration.amqp.inbound.AmqpInboundChannelAdapter;
 import org.springframework.integration.amqp.inbound.AmqpInboundChannelAdapter.BatchMode;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.test.util.TestUtils;
+import org.springframework.messaging.MessageHeaders;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
@@ -34,6 +39,7 @@ import static org.mockito.Mockito.mock;
  * @author Artem Bilan
  * @author Gary Russell
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  *
  * @since 2.1
  */
@@ -183,14 +189,15 @@ public class AmqpInboundChannelAdapterParserTests {
 		amqpProperties.setContentEncoding("test.contentEncoding");
 		amqpProperties.setContentLength(99L);
 		amqpProperties.setContentType("test.contentType");
-		amqpProperties.setHeader("foo", "foo");
-		amqpProperties.setHeader("bar", "bar");
+		amqpProperties.setHeader("test1", "test1");
+		amqpProperties.setHeader("test2", "test2");
+		amqpProperties.setHeader(MessageHeaders.REPLY_CHANNEL, "testChannel");
 		Message amqpMessage = new Message("hello".getBytes(), amqpProperties);
 		listener.onMessage(amqpMessage, mock());
 		QueueChannel requestChannel = context.getBean("requestChannel", QueueChannel.class);
 		org.springframework.messaging.Message<?> siMessage = requestChannel.receive(0);
-		assertThat(siMessage.getHeaders().get("bar")).isNotNull();
-		assertThat(siMessage.getHeaders().get("foo")).isNotNull();
+		assertThat(siMessage.getHeaders())
+				.doesNotContainKeys("test1", "test2", MessageHeaders.REPLY_CHANNEL);
 		assertThat(siMessage.getHeaders().get(AmqpHeaders.CONTENT_ENCODING)).isNotNull();
 		assertThat(siMessage.getHeaders().get(AmqpHeaders.CLUSTER_ID)).isNotNull();
 		assertThat(siMessage.getHeaders().get(AmqpHeaders.APP_ID)).isNotNull();
@@ -206,6 +213,27 @@ public class AmqpInboundChannelAdapterParserTests {
 								getClass()))
 				.withMessageStartingWith("Configuration problem: The 'header-mapper' attribute " +
 						"is mutually exclusive with 'mapped-request-headers' or 'mapped-reply-headers'");
+	}
+
+	@Test
+	void batchSizeNotAllowedWithConsumersPerQueue() {
+		String badContext = """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<beans xmlns="http://www.springframework.org/schema/beans"
+						xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+						xmlns:amqp="http://www.springframework.org/schema/integration/amqp"
+						xsi:schemaLocation="http://www.springframework.org/schema/integration/amqp https://www.springframework.org/schema/integration/amqp/spring-integration-amqp.xsd
+							http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+
+					<amqp:inbound-channel-adapter channel="input" queue-names="inbound.queue"
+							consumers-per-queue="2" batch-size="5"/>
+
+				</beans>
+				""";
+		Resource resource = new ByteArrayResource(badContext.getBytes());
+		assertThatExceptionOfType(BeanDefinitionParsingException.class)
+				.isThrownBy(() -> new GenericXmlApplicationContext(resource))
+				.withMessageStartingWith("Configuration problem: 'batch-size' is not allowed with 'consumers-per-queue'");
 	}
 
 }

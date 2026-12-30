@@ -1,12 +1,15 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.jdbc.store;
 
 import java.sql.Types;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -82,6 +85,7 @@ import org.springframework.util.StringUtils;
  * @author Ngoc Nhan
  * @author Yoobin Yoon
  * @author Fan Kongyuan
+ * @author Glenn Renfro
  *
  * @since 2.2
  */
@@ -139,6 +143,8 @@ public class JdbcChannelMessageStore implements PriorityCapableChannelMessageSto
 
 	private AllowListDeserializingConverter deserializer;
 
+	private final Set<String> allowedPatterns = new LinkedHashSet<>();
+
 	private SerializingConverter serializer;
 
 	@SuppressWarnings("NullAway.Init")
@@ -194,21 +200,42 @@ public class JdbcChannelMessageStore implements PriorityCapableChannelMessageSto
 
 	/**
 	 * A converter for deserializing byte arrays to messages.
+	 * The allowed patterns configured so far are carried over.
 	 * @param deserializer the deserializer to set
 	 */
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	public void setDeserializer(Deserializer<? extends Message<?>> deserializer) {
-		this.deserializer = new AllowListDeserializingConverter((Deserializer) deserializer);
+		AllowListDeserializingConverter allowListDeserializer =
+				new AllowListDeserializingConverter((Deserializer) deserializer);
+		allowListDeserializer.setAllowedPatterns(StringUtils.toStringArray(this.allowedPatterns));
+		this.deserializer = allowListDeserializer;
 	}
 
 	/**
-	 * Add patterns for packages/classes that are allowed to be deserialized. A class can
+	 * Set patterns for packages/classes that are allowed to be deserialized,
+	 * replacing all the existing ones, including the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}.
+	 * Use {@link #addAllowedPatterns(String...)} to keep the defaults.
+	 * @param patterns the patterns.
+	 * @since 7.2
+	 */
+	public void setAllowedPatterns(String... patterns) {
+		this.allowedPatterns.clear();
+		Collections.addAll(this.allowedPatterns, patterns);
+		this.deserializer.setAllowedPatterns(patterns);
+	}
+
+	/**
+	 * Add patterns for packages/classes that are allowed to be deserialized,
+	 * in addition to the existing ones (by default the
+	 * {@link AllowListDeserializingConverter#DEFAULT_ALLOWED_PATTERNS}). A class can
 	 * be fully qualified, or a wildcard '*' is allowed at the beginning or end of the
-	 * class name. Examples: {@code com.foo.*}, {@code *.MyClass}.
+	 * class name. Examples: {@code com.example.*}, {@code *.MyClass}.
 	 * @param patterns the patterns.
 	 * @since 5.4
 	 */
 	public void addAllowedPatterns(String... patterns) {
+		Collections.addAll(this.allowedPatterns, patterns);
 		this.deserializer.addAllowedPatterns(patterns);
 	}
 

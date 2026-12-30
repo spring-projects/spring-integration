@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mail.inbound;
@@ -61,6 +62,7 @@ import org.springframework.util.ObjectUtils;
  * @author Ngoc Nhan
  * @author Filip Hrisafov
  * @author Jiandong Ma
+ * @author Glenn Renfro
  *
  * @since 7.0
  */
@@ -68,7 +70,7 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 
 	/**
 	 * Default user flag for marking messages as seen by this receiver:
-	 * {@value #DEFAULT_SI_USER_FLAG}.
+	 * {@value}.
 	 */
 	public static final String DEFAULT_SI_USER_FLAG = "spring-integration-mail-adapter";
 
@@ -228,9 +230,9 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 	}
 
 	/**
-	 * When a header mapper is provided determine whether an embedded {@link Part} (e.g
+	 * When a header mapper is provided determine whether an embedded {@link Part} (e.g.
 	 * {@link Message} or {@link Multipart} content is rendered as a byte[] in the
-	 * payload. Otherwise, leave as a {@link Part}. These objects are not suitable for
+	 * payload). Otherwise, leave as a {@link Part}. These objects are not suitable for
 	 * downstream serialization. Default: true.
 	 * <p>This has no effect if there is no header mapper, in that case the payload is the
 	 * {@link MimeMessage}.
@@ -245,21 +247,21 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 	/**
 	 * {@link MimeMessage#getContent()} returns just the email body.
 	 * <pre class="code">
-	 * foo
+	 * test body
 	 * </pre>
 	 * Some subclasses, such as {@code IMAPMessage} return some headers with the body.
 	 * <pre class="code">
-	 * To: foo@bar
-	 * From: bar@baz
+	 * To: to@example
+	 * From: from@example
 	 * Subject: Test Email
 	 *
-	 *  foo
+	 *  test body
 	 * </pre>
 	 * Starting with version 5.0, messages emitted by mail receivers will render the
 	 * content in the same way as the {@link MimeMessage} implementation returned by
 	 * javamail. In versions 2.2 through 4.3, the content was always just the body,
 	 * regardless of the underlying message type (unless a header mapper was provided,
-	 * in which case the payload was rendered by the underlying {@link MimeMessage}.
+	 * in which case the payload was rendered by the underlying {@link MimeMessage}).
 	 * <p>To revert to the previous behavior, set this flag to true. In addition, even
 	 * if a header mapper is provided, the payload will just be the email body.
 	 * @param simpleContent true to render simple content.
@@ -334,7 +336,7 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 		}
 		if (!this.store.isConnected()) {
 			URLName urlName = this.store.getURLName();
-			this.logger.debug(() -> "connecting to store [" + urlName + "]");
+			this.logger.debug(() -> "connecting to store [" + toPasswordProtectedString(urlName) + "]");
 			this.store.connect();
 		}
 	}
@@ -356,7 +358,7 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 			return;
 		}
 		URLName urlName = this.folder.getURLName();
-		this.logger.debug(() -> "opening folder [" + urlName + "]");
+		this.logger.debug(() -> "opening folder [" + toPasswordProtectedString(urlName) + "]");
 		this.folder.open(this.folderOpenMode);
 	}
 
@@ -654,9 +656,25 @@ public abstract class AbstractMailReceiver extends IntegrationObjectSupport impl
 
 	@Override
 	public String toString() {
-		String urlName = this.store != null && this.store.getURLName() != null
-				? this.store.getURLName().toString() : "";
-		return this.url != null ? this.url.toString() : urlName;
+		URLName urlName = this.url;
+		if (urlName == null && this.store != null) {
+			urlName = this.store.getURLName();
+		}
+		return urlName != null ? toPasswordProtectedString(urlName) : "";
+	}
+
+	private static String toPasswordProtectedString(@Nullable URLName urlName) {
+		if (urlName == null) {
+			return "null";
+		}
+		try {
+			return MailTransportUtils.toPasswordProtectedString(urlName);
+		}
+		catch (RuntimeException ex) {
+			// Malformed URL-encoded user info cannot be decoded: render the URL without it
+			return new URLName(urlName.getProtocol(), urlName.getHost(), urlName.getPort(), urlName.getFile(),
+					null, null).toString();
+		}
 	}
 
 	@Override

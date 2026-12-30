@@ -129,17 +129,16 @@ You can also configure this JPA operation to run as a new transaction, as the fo
 
 [source,xml]
 ----
-<int-jpa:outbound-gateway
+<int-jpa:updating-outbound-gateway
     request-channel="namedQueryRequestChannel"
     reply-channel="namedQueryResponseChannel"
     named-query="updateStudentByRollNumber"
-    entity-manager="em"
-    gateway-type="UPDATING">
+    entity-manager="em">
+    <int-jpa:transactional propagation="REQUIRES_NEW"
+        transaction-manager="transactionManager"/>
     <int-jpa:parameter name="lastName" expression="payload"/>
     <int-jpa:parameter name="rollNumber" expression="headers['rollNumber']"/>
-		<int-jpa:transactional propagation="REQUIRES_NEW"
-        transaction-manager="transactionManager"/>
-</int-jpa:outbound-gateway>
+</int-jpa:updating-outbound-gateway>
 ----
 
 In the preceding example, the transactional element of the outbound gateway or adapter specifies the transaction attributes.

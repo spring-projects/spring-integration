@@ -120,7 +120,7 @@ XML::
 
 `SimpleMongoClientDatabaseFactory` takes two arguments: a `MongoClient` instance and a `String` that specifies the name of the database.
 If you need to configure properties such as `host`, `port`, and others, you can pass those by using one of the constructors provided by the underlying `MongoClients` class.
-For more information on how to configure MongoDB, see the https://docs.spring.io/spring-data/data-mongo/docs/current/reference/html/[Spring-Data-MongoDB] reference.
+For more information on how to configure MongoDB, see the https://docs.spring.io/spring-data/mongodb/reference/[Spring-Data-MongoDB] reference.
 
 [[using-reactivemongodatabasefactory]]
 === Using `ReactiveMongoDatabaseFactory`
@@ -172,7 +172,7 @@ The following example configures a `MongoDbMessageStore` to use a `QueueChannel`
 
 <int:channel id="somePersistentQueueChannel">
     <int:queue message-store="mongoDbMessageStore"/>
-<int:channel>
+</int:channel>
 
 <int:aggregator input-channel="inputChannel" output-channel="outputChannel"
          message-store="mongoDbMessageStore"/>
@@ -182,6 +182,15 @@ The preceding example is a simple bean configuration, and it expects a `MongoDbF
 
 The `MongoDbMessageStore` expands the `Message` as a Mongo document with all nested properties by using the Spring Data Mongo mapping mechanism.
 It is useful when you need to have access to the `payload` or `headers` for auditing or analytics -- for example, against stored messages.
+
+`MongoDbMessageStore` uses Java deserialization for stored `ErrorMessage` payloads.
+Use `addAllowedPatterns(String... patterns)` to restrict the classes accepted on this path.
+Patterns can be fully qualified class names or use `*` at the beginning or end, such as `com.example.errors.*`.
+Include the exception types and other serialized classes required by your error payloads.
+Once patterns are configured, only the matching classes, plus arrays, primitives, `String`, and `Number` types, are accepted.
+Repeated calls add patterns, and patterns added after initialization also take effect for subsequent reads.
+Configure the patterns before processing messages to avoid a race with concurrent reads.
+These patterns apply to the Java-deserialized error payload, not to all MongoDB document mapping or to `ConfigurableMongoDbMessageStore`.
 
 IMPORTANT: The `MongoDbMessageStore` uses a custom `MappingMongoConverter` implementation to store `Message` instances as MongoDB documents, and there are some limitations for the properties (`payload` and `header` values) of the `Message`.
 
@@ -246,7 +255,7 @@ To configure that scenario, you can extend one message store bean from the other
 ----
 [[abstract-configurable-mongodb-message-store-with-auto-index-creation-disable]]
 === Using AbstractConfigurableMongoDbMessageStore with auto index creation disable
-Starting with version 6.0.8, the `AbstractConfigurableMongoDbMessageStore` implements a `setCreateIndex(boolean)` which can be used to disable or enable (default) the auto index creation.
+Starting with version 6.0.8, the `AbstractConfigurableMongoDbMessageStore` implements a `setCreateIndexes(boolean)` which can be used to disable or enable (default) the auto index creation.
 The following example shows how to declare a bean and disable the auto index creation:
 
 [source, java]
@@ -255,7 +264,7 @@ The following example shows how to declare a bean and disable the auto index cre
 public AbstractConfigurableMongoDbMessageStore mongoDbChannelMessageStore(MongoDatabaseFactory databaseFactory)
 {
     AbstractConfigurableMongoDbMessageStore mongoDbChannelMessageStore = new MongoDbChannelMessageStore(databaseFactory);
-    mongoDbChannelMessageStore.setCreateIndex(false);
+    mongoDbChannelMessageStore.setCreateIndexes(false);
 
     return mongoDbChannelMessageStore;
 }
@@ -416,7 +425,7 @@ When the `MongoDbChangeStreamMessageProducer` is stopped, or the subscription is
 The channel adapter can be started again and a new `Publisher` of source data is created, and it is automatically subscribed in the `MessageProducerSupport.subscribeToPublisher(Publisher<? extends Message<?>>)`.
 This channel adapter can be reconfigured for new options between starts if there is a requirement to consume change stream events from other places.
 
-See more information about change stream support in the Spring Data MongoDB https://docs.spring.io/spring-data/mongodb/docs/current/reference/html/#change-streams[documentation].
+See more information about change stream support in the Spring Data MongoDB https://docs.spring.io/spring-data/mongodb/reference/mongodb/change-streams.html[documentation].
 
 [[mongodb-outbound-channel-adapter]]
 == MongoDB Outbound Channel Adapter

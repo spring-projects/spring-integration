@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.endpoint;
@@ -8,6 +9,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +36,7 @@ import org.springframework.scheduling.support.PeriodicTrigger;
 import org.springframework.util.StopWatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -230,6 +233,35 @@ public class PollingLifecycleTests {
 		stopWatch.stop();
 
 		assertThat(stopWatch.getTotalTimeMillis()).isLessThan(10_000);
+	}
+
+	@Test
+	public void unboundedPollIsStoppedForNeverEndingSource() throws InterruptedException {
+		AtomicInteger receiveCount = new AtomicInteger();
+		CountDownLatch pollExited = new CountDownLatch(1);
+		SourcePollingChannelAdapter adapter = new SourcePollingChannelAdapter();
+		adapter.setSource(() -> {
+			receiveCount.incrementAndGet();
+			return new GenericMessage<>("test");
+		});
+		adapter.setOutputChannel(new NullChannel());
+		adapter.setMaxMessagesPerPoll(-1);
+		adapter.setTrigger(new PeriodicTrigger(Duration.ofSeconds(10)));
+		// The poll loop runs within this executor, so the latch is released when the loop exits
+		adapter.setTaskExecutor(pollLoop -> {
+			pollLoop.run();
+			pollExited.countDown();
+		});
+		adapter.setTaskScheduler(this.taskScheduler);
+		adapter.setBeanFactory(mock(BeanFactory.class));
+		adapter.afterPropertiesSet();
+		adapter.start();
+
+		await().untilAsserted(() -> assertThat(receiveCount.get()).isGreaterThan(10));
+
+		adapter.stop();
+
+		assertThat(pollExited.await(10, TimeUnit.SECONDS)).isTrue();
 	}
 
 }

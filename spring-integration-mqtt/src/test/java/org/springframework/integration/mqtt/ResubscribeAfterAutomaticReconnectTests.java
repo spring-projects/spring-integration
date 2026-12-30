@@ -1,5 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.mqtt;
@@ -33,11 +34,13 @@ import static org.awaitility.Awaitility.await;
 
 /**
  * @author Artem Bilan
+ * @author Jaehong Park
  *
  * @since 6.0.3
  */
 @SpringJUnitConfig
 @DirtiesContext
+@SuppressWarnings("removal")
 public class ResubscribeAfterAutomaticReconnectTests implements MosquittoContainerTest {
 
 	@Autowired

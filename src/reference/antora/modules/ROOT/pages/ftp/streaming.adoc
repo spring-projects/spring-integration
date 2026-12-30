@@ -49,7 +49,7 @@ See also xref:ftp/remote-file-info.adoc[Remote File Information].
 
 Starting with version 5.1, the generic type of the `comparator` is `FTPFile`.
 Previously, it was `AbstractFileInfo<FTPFile>`.
-This is because the sort is now performed earlier in the processing, before filtering and applying `maxFetch`.
+This is because the sort is now performed earlier in the processing, before filtering and applying `maxFetchSize`.
 
 [[ftp-streaming-java]]
 == Configuring with Java Configuration

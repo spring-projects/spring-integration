@@ -28,7 +28,15 @@
 		header-mapper="customHeaderMapper"
 		/>
 
+	<int-kafka:outbound-gateway
+		id="defaultGateway"
+		kafka-template="template"
+		request-channel="defaultGatewayRequests"
+		/>
+
 	<int:channel id="requests"/>
+
+	<int:channel id="defaultGatewayRequests"/>
 
 	<int:channel id="replies"/>
 

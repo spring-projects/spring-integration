@@ -1,5 +1,6 @@
 /*
- * Copyright 2002-present the original author or authors.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.integration.gateway;
@@ -11,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -91,6 +93,8 @@ import org.springframework.util.StringUtils;
  * @author Artem Bilan
  * @author JingPeng Xie
  * @author Christian Tzolov
+ * @author WooSeung Kim
+ * @author Yingzi Zhang
  */
 public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 		implements TrackableComponent, FactoryBean<T>, MethodInterceptor, BeanClassLoaderAware,
@@ -644,7 +648,8 @@ public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 	private void rethrowExceptionCauseIfPossible(Throwable originalException, Method method) throws Throwable {
 		Class<?>[] exceptionTypes = method.getExceptionTypes();
 		Throwable t = originalException;
-		while (t != null) {
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+		while (t != null && visited.add(t)) {
 			for (Class<?> exceptionType : exceptionTypes) {
 				if (exceptionType.isAssignableFrom(t.getClass())) {
 					throw t;
@@ -705,7 +710,7 @@ public class GatewayProxyFactoryBean<T> extends AbstractEndpoint
 			 * to indicate an indefinite timeout on a gateway method and that will
 			 * no longer work as expected; they will need to use, say, -1 instead.
 			 */
-			if (payloadExpression == null && StringUtils.hasText(gatewayAnnotation.payloadExpression())) {
+			if (StringUtils.hasText(gatewayAnnotation.payloadExpression())) {
 				payloadExpression = EXPRESSION_PARSER.parseExpression(gatewayAnnotation.payloadExpression());
 			}
 		}
