@@ -8,7 +8,10 @@ package org.springframework.integration.kafka.inbound;
 import java.lang.reflect.Type;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -25,11 +28,13 @@ import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.core.retry.Retryable;
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
+import org.springframework.integration.StaticMessageHeaderAccessor;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.handler.advice.ErrorMessageSendingRecoverer;
 import org.springframework.integration.kafka.support.RawRecordHeaderErrorMessageStrategy;
 import org.springframework.integration.support.MessageBuilder;
+import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
@@ -37,6 +42,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.event.ConsumerPausedEvent;
 import org.springframework.kafka.event.ConsumerResumedEvent;
+import org.springframework.kafka.listener.AcknowledgingConsumerAwareMessageListener;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.KafkaMessageListenerContainer;
 import org.springframework.kafka.requestreply.ReplyingKafkaTemplate;
@@ -55,6 +61,7 @@ import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.support.ErrorMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.mock;
 import static org.springframework.kafka.test.assertj.KafkaConditions.partition;
 import static org.springframework.kafka.test.assertj.KafkaConditions.value;
@@ -65,6 +72,7 @@ import static org.springframework.kafka.test.assertj.KafkaConditions.value;
  * @author Artem Bilan
  * @author Urs Keller
  * @author Dongmin Kim
+ * @author WooSeung Kim
  *
  * @since 5.4
  *
@@ -377,8 +385,10 @@ class InboundGatewayTests {
 		KafkaTemplate<Integer, String> template = new KafkaTemplate<>(pf);
 		template.setDefaultTopic(topic7);
 		KafkaInboundGateway<Integer, String, String> gateway = new KafkaInboundGateway<>(container, template);
+		List<Integer> deliveryAttempts = new CopyOnWriteArrayList<>();
 		MessageChannel out =
 				(message, timeout) -> {
+					deliveryAttempts.add(StaticMessageHeaderAccessor.getDeliveryAttempt(message).get());
 					throw new RuntimeException("intended");
 				};
 		gateway.setRequestChannel(out);
@@ -398,13 +408,46 @@ class InboundGatewayTests {
 		gateway.start();
 		ContainerTestUtils.waitForAssignment(container, 2);
 
-		template.sendDefault(0, 1487694048607L, 1, "foo");
+		template.sendDefault(0, 1487694048607L, 1, "testPayload");
 
 		assertThat(retryCountLatch.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThat(deliveryAttempts).startsWith(1, 2, 3, 4, 5);
 
 		gateway.stop();
 		consumer.close();
 		pf.reset();
+	}
+
+	@SuppressWarnings("unchecked")
+	@Test
+	void testInboundRetryWithPlainMessageFromConverter() {
+		KafkaMessageListenerContainer<Integer, String> container =
+				new KafkaMessageListenerContainer<>(mock(), new ContainerProperties("testTopic"));
+		KafkaInboundGateway<Integer, String, String> gateway = new KafkaInboundGateway<>(container, mock());
+		gateway.setMessageConverter(new MessagingMessageConverter() {
+
+			@Override
+			public Message<?> toMessage(ConsumerRecord<?, ?> record, Object acknowledgment, Object con, Type type) {
+				return MessageBuilder.withPayload(record.value()).build();
+			}
+
+		});
+		List<Integer> deliveryAttempts = new ArrayList<>();
+		gateway.setRequestChannel((message, timeout) -> {
+			deliveryAttempts.add(StaticMessageHeaderAccessor.getDeliveryAttempt(message).get());
+			throw new RuntimeException("intended");
+		});
+		gateway.setBeanFactory(mock());
+		gateway.setRetryTemplate(new RetryTemplate(RetryPolicy.builder().maxRetries(2).delay(Duration.ZERO).build()));
+		gateway.afterPropertiesSet();
+
+		var listener = (AcknowledgingConsumerAwareMessageListener<Integer, String>)
+				container.getContainerProperties().getMessageListener();
+		ConsumerRecord<Integer, String> record = new ConsumerRecord<>("testTopic", 0, 0, 1, "testPayload");
+
+		assertThatExceptionOfType(KafkaException.class)
+				.isThrownBy(() -> listener.onMessage(record, null, null));
+		assertThat(deliveryAttempts).containsExactly(1, 2, 3);
 	}
 
 	@Test
