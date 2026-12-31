@@ -175,8 +175,7 @@ public final class IntegrationUtils {
 
 		if (!(ex instanceof MessagingException) ||
 				((MessagingException) ex).getFailedMessage() == null) {
-			runtimeException = new MessageHandlingException(message, text.get(),
-					(ex instanceof IllegalStateException && ex.getCause() != null) ? ex.getCause() : ex);
+			runtimeException = new MessageHandlingException(message, text.get(), ex);
 		}
 		return runtimeException;
 	}
