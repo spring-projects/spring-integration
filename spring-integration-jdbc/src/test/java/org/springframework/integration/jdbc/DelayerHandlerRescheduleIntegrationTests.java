@@ -6,6 +6,8 @@
 package org.springframework.integration.jdbc;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -45,6 +47,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.awaitility.Awaitility.await;
 
 /**
  * @author Artem Bilan
@@ -195,7 +198,10 @@ public class DelayerHandlerRescheduleIntegrationTests implements TestApplication
 
 	@Test
 	public void testTransactionalReleaseStopsAtMaxAttempts() throws Exception {
+		CountDownLatch exhausted = new CountDownLatch(1);
 		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+		// The exception is thrown to the scheduler only when there are no more attempts.
+		taskScheduler.setErrorHandler(ex -> exhausted.countDown());
 		taskScheduler.initialize();
 		AtomicInteger attempts = new AtomicInteger();
 		DirectChannel output = new DirectChannel();
@@ -209,7 +215,7 @@ public class DelayerHandlerRescheduleIntegrationTests implements TestApplication
 		delayHandler.setMessageStore(messageStore);
 		delayHandler.setDefaultDelay(100);
 		delayHandler.setRetryDelay(100);
-		delayHandler.setMaxAttempts(2);
+		delayHandler.setMaxAttempts(3);
 		delayHandler.setDelayedAdviceChain(List.of(new TransactionInterceptor(
 				(TransactionManager) new DataSourceTransactionManager(dataSource),
 				new MatchAlwaysTransactionAttributeSource())));
@@ -221,31 +227,42 @@ public class DelayerHandlerRescheduleIntegrationTests implements TestApplication
 
 		delayHandler.handleMessage(MessageBuilder.withPayload("test").build());
 
-		Thread.sleep(2000);
-
-		assertThat(attempts.get()).isEqualTo(2);
+		assertThat(exhausted.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThat(attempts.get()).isEqualTo(3);
+		assertThat(taskScheduler.getScheduledThreadPoolExecutor().getQueue()).isEmpty();
+		assertThat(TestUtils.<Map<?, ?>>getPropertyValue(delayHandler, "deliveries")).isEmpty();
 		assertThat(messageStore.messageGroupSize("maxAttemptsDelayer.messageGroupId")).isEqualTo(1);
 		taskScheduler.destroy();
 	}
 
 	@Test
-	public void testTransactionalRetrySkipsMessageReleasedByAnotherInstance() throws Exception {
+	public void testTransactionalRetrySkipsMessageReleasedByAnotherInstance() {
 		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
 		taskScheduler.initialize();
 		AtomicInteger attempts = new AtomicInteger();
-		CountDownLatch firstAttempt = new CountDownLatch(1);
 		DirectChannel output = new DirectChannel();
 		output.subscribe(message -> {
 			attempts.incrementAndGet();
-			firstAttempt.countDown();
 			throw new RuntimeException("intentional");
 		});
 
-		JdbcMessageStore messageStore = new JdbcMessageStore(dataSource);
+		JdbcMessageStore messageStore = new JdbcMessageStore(dataSource) {
+
+			@Override
+			public Message<?> getMessageFromGroup(Object groupId, UUID messageId) {
+				Message<?> message = super.getMessageFromGroup(groupId, messageId);
+				if (attempts.get() > 0) {
+					// Another instance releases the message right after it is loaded for the retry.
+					removeMessageGroup(groupId);
+				}
+				return message;
+			}
+
+		};
 		DelayHandler delayHandler = new DelayHandler("anotherInstanceDelayer.messageGroupId");
 		delayHandler.setMessageStore(messageStore);
 		delayHandler.setDefaultDelay(100);
-		delayHandler.setRetryDelay(1000);
+		delayHandler.setRetryDelay(100);
 		delayHandler.setDelayedAdviceChain(List.of(new TransactionInterceptor(
 				(TransactionManager) new DataSourceTransactionManager(dataSource),
 				new MatchAlwaysTransactionAttributeSource())));
@@ -257,15 +274,10 @@ public class DelayerHandlerRescheduleIntegrationTests implements TestApplication
 
 		delayHandler.handleMessage(MessageBuilder.withPayload("test").build());
 
-		assertThat(firstAttempt.await(10, TimeUnit.SECONDS)).isTrue();
-		// Wait for the rollback, then remove the message as another instance would do.
-		Thread.sleep(300);
-		assertThat(messageStore.messageGroupSize("anotherInstanceDelayer.messageGroupId")).isEqualTo(1);
-		messageStore.removeMessageGroup("anotherInstanceDelayer.messageGroupId");
-
-		Thread.sleep(2000);
-
+		// The first release and its only retry
+		await().until(() -> taskScheduler.getScheduledThreadPoolExecutor().getCompletedTaskCount() == 2);
 		assertThat(attempts.get()).isEqualTo(1);
+		assertThat(taskScheduler.getScheduledThreadPoolExecutor().getQueue()).isEmpty();
 		taskScheduler.destroy();
 	}
 

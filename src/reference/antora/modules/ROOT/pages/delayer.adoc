@@ -172,6 +172,8 @@ The `<delayer>` can be enriched with either of two mutually exclusive elements: 
 The `List` of these AOP advices is applied to the proxied internal `DelayHandler.ReleaseMessageHandler`, which has the responsibility to release the message, after the delay, on a `Thread` of the scheduled task.
 It might be used, for example, when the downstream message flow throws an exception and the transaction of the `ReleaseMessageHandler` is rolled back.
 In this case, the delayed message remains in the persistent `MessageStore`.
+The transaction must cover the `MessageStore`: for example, the transaction manager must use the same `DataSource` as the `JdbcMessageStore`.
+Otherwise, the removal from the store is not rolled back, and the message is lost when the release fails.
 You can use any custom `org.aopalliance.aop.Advice` implementation within the `<advice-chain>`.
 The `<transactional>` element defines a simple advice chain that has only the transactional advice.
 The following example shows an `advice-chain` within a `<delayer>`:

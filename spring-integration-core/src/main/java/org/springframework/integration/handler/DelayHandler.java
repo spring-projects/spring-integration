@@ -105,7 +105,7 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 
 	private final Lock lock = new ReentrantLock();
 
-	private final ConcurrentMap<String, AtomicInteger> deliveries = new ConcurrentHashMap<>();
+	private final ConcurrentMap<String, Delivery> deliveries = new ConcurrentHashMap<>();
 
 	@SuppressWarnings("NullAway.Init")
 	private String messageGroupId;
@@ -490,13 +490,18 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 		else {
 			UUID messageId = delayedMessage.getHeaders().getId();
 			Assert.state(messageId != null, "'messageId' must not be null");
-			return () -> {
-				Message<?> messageToRelease = getMessageById(messageId);
-				if (messageToRelease != null) {
-					releaseMessage(messageToRelease);
-				}
-			};
+			return releaseTaskForMessageId(messageId, new Delivery());
 		}
+	}
+
+	private Runnable releaseTaskForMessageId(UUID messageId, Delivery delivery) {
+		return () -> {
+			Message<?> messageToRelease = getMessageById(messageId);
+			if (messageToRelease != null) {
+				this.deliveries.put(ObjectUtils.getIdentityHexString(messageToRelease), delivery);
+				releaseMessage(messageToRelease);
+			}
+		};
 	}
 
 	private @Nullable Message<?> getMessageById(UUID messageId) {
@@ -520,7 +525,7 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 
 	private void releaseMessage(Message<?> message) {
 		String identity = ObjectUtils.getIdentityHexString(message);
-		this.deliveries.putIfAbsent(identity, new AtomicInteger());
+		this.deliveries.putIfAbsent(identity, new Delivery());
 		try {
 			this.releaseHandler.handleMessage(message);
 			this.deliveries.remove(identity);
@@ -529,7 +534,7 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 			if (getErrorChannel() != null) {
 				ErrorMessage errorMessage = new ErrorMessage(ex,
 						Collections.singletonMap(IntegrationMessageHeaderAccessor.DELIVERY_ATTEMPT,
-								new AtomicInteger(this.deliveries.get(identity).get() + 1)),
+								new AtomicInteger(this.deliveries.get(identity).attempts.get() + 1)),
 						message);
 				try {
 					if (!(getErrorChannel().send(errorMessage))) {
@@ -555,8 +560,8 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 	}
 
 	private boolean rescheduleForRetry(Message<?> message, String identity) {
-		AtomicInteger deliveryAttempts = this.deliveries.get(identity);
-		if (Objects.requireNonNull(deliveryAttempts).incrementAndGet() >= this.maxAttempts) {
+		Delivery delivery = this.deliveries.get(identity);
+		if (Objects.requireNonNull(delivery).attempts.incrementAndGet() >= this.maxAttempts) {
 			this.logger.error(() -> "Discarding; maximum release attempts reached for: " + message);
 			this.deliveries.remove(identity);
 			return false;
@@ -575,9 +580,20 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 	}
 
 	protected void rescheduleAt(Message<?> message, Date startTime) {
-		// Retry with the same instance: it may already be removed from the store,
-		// and the delivery attempts are tracked by its identity.
-		getTaskScheduler().schedule(() -> releaseMessage(message), startTime.toInstant());
+		getTaskScheduler().schedule(retryTaskForMessage(message), startTime.toInstant());
+	}
+
+	private Runnable retryTaskForMessage(Message<?> message) {
+		String identity = ObjectUtils.getIdentityHexString(message);
+		Delivery delivery = this.deliveries.get(identity);
+		UUID messageId = message.getHeaders().getId();
+		if (messageId != null && delivery != null && delivery.transactional) {
+			// The rollback has returned the message to the store: no need to keep a reference to it.
+			this.deliveries.remove(identity);
+			return releaseTaskForMessageId(messageId, delivery);
+		}
+		// The message is already removed from the store: this instance is the only copy.
+		return () -> releaseMessage(message);
 	}
 
 	@SuppressWarnings("NullAway") // critical path
@@ -591,8 +607,10 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 			this.lock.unlock();
 		}
 
-		if (removed || (this.deliveries.get(ObjectUtils.getIdentityHexString(message)).get() > 0
-				&& !isRemovalRolledBackOnFailure())) {
+		Delivery delivery = this.deliveries.get(ObjectUtils.getIdentityHexString(message));
+		delivery.transactional = isRemovalRolledBackOnFailure();
+
+		if (removed || (delivery.attempts.get() > 0 && !delivery.transactional)) {
 			handleMessageInternal(message);
 		}
 		else {
@@ -602,8 +620,10 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 	}
 
 	/**
-	 * With a transactional store, a failed attempt returns the message to the store.
+	 * With a transactional release, a failed attempt returns the message to the store.
 	 * If the message is not there on retry, another instance has already released it.
+	 * This only checks for an active transaction: the message store must participate in it.
+	 * Otherwise, the removal is not rolled back, and the message is lost after a failed attempt.
 	 */
 	private boolean isRemovalRolledBackOnFailure() {
 		return !(this.messageStore instanceof SimpleMessageStore)
@@ -685,6 +705,17 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 		@Override
 		public void handleMessage(Message<?> message) throws MessagingException {
 			DelayHandler.this.doReleaseMessage(message);
+		}
+
+	}
+
+	private static final class Delivery {
+
+		private final AtomicInteger attempts = new AtomicInteger();
+
+		private boolean transactional;
+
+		Delivery() {
 		}
 
 	}
