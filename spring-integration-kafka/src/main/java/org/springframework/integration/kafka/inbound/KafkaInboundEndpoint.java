@@ -23,6 +23,7 @@ import org.springframework.kafka.support.Acknowledgment;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author WooSeung Kim
  *
  * @since 6.0
  *
@@ -64,10 +65,10 @@ public interface KafkaInboundEndpoint {
 		context.setAttribute(CONTEXT_RECORD, record);
 		context.setAttribute(CONTEXT_ACKNOWLEDGMENT, acknowledgment);
 		context.setAttribute(CONTEXT_CONSUMER, consumer);
-		ATTRIBUTES_HOLDER.set(context);
 
 		try {
 			template.<@Nullable Object>execute(() -> {
+				ATTRIBUTES_HOLDER.set(context);
 				try {
 					runnable.run();
 				}
