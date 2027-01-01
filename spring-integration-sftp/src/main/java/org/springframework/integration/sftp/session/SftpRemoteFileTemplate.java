@@ -5,7 +5,10 @@
 
 package org.springframework.integration.sftp.session;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.sshd.sftp.client.SftpClient;
 import org.apache.sshd.sftp.common.SftpConstants;
@@ -22,6 +25,7 @@ import org.springframework.integration.file.remote.session.SessionFactory;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 4.1
  *
@@ -79,15 +83,15 @@ public class SftpRemoteFileTemplate extends RemoteFileTemplate<SftpClient.DirEnt
 	}
 
 	private static @Nullable SftpException findSftpException(@Nullable Throwable ex) {
-		if (ex == null) {
-			return null;
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+		Throwable t = ex;
+		while (t != null && visited.add(t)) {
+			if (t instanceof SftpException sftpException) {
+				return sftpException;
+			}
+			t = t.getCause();
 		}
-
-		if (ex instanceof SftpException sftpException) {
-			return sftpException;
-		}
-
-		return findSftpException(ex.getCause());
+		return null;
 	}
 
 }

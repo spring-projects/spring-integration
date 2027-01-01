@@ -5,7 +5,10 @@
 
 package org.springframework.integration.smb.session;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import org.codelibs.jcifs.smb.impl.NtStatus;
 import org.codelibs.jcifs.smb.impl.SmbException;
@@ -20,6 +23,7 @@ import org.springframework.integration.file.remote.session.SessionFactory;
  *
  * @author Artem Bilan
  * @author Daniel Frey
+ * @author Yingzi Zhang
  *
  * @since 6.0
  */
@@ -74,12 +78,15 @@ public class SmbRemoteFileTemplate extends RemoteFileTemplate<SmbFile> {
 	}
 
 	private static @Nullable SmbException findSmbException(@Nullable Throwable ex) {
-		if (ex == null || ex instanceof SmbException) {
-			return (SmbException) ex;
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+		Throwable t = ex;
+		while (t != null && visited.add(t)) {
+			if (t instanceof SmbException smbException) {
+				return smbException;
+			}
+			t = t.getCause();
 		}
-		else {
-			return findSmbException(ex.getCause());
-		}
+		return null;
 	}
 
 }

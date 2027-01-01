@@ -6,6 +6,9 @@
 package org.springframework.integration.ftp.session;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
@@ -25,6 +28,7 @@ import org.springframework.util.ObjectUtils;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 4.1
  *
@@ -112,12 +116,15 @@ public class FtpRemoteFileTemplate extends RemoteFileTemplate<FTPFile> {
 	}
 
 	private static @Nullable IOException findIoException(@Nullable Throwable ex) {
-		if (ex == null || ex instanceof IOException) {
-			return (IOException) ex;
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+		Throwable t = ex;
+		while (t != null && visited.add(t)) {
+			if (t instanceof IOException ioException) {
+				return ioException;
+			}
+			t = t.getCause();
 		}
-		else {
-			return findIoException(ex.getCause());
-		}
+		return null;
 	}
 
 	/**

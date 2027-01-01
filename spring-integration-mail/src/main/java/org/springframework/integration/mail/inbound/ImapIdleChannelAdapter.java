@@ -6,7 +6,10 @@
 package org.springframework.integration.mail.inbound;
 
 import java.io.Serial;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -43,6 +46,7 @@ import org.springframework.util.CollectionUtils;
  * @author Oleg Zhurakousky
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Yingzi Zhang
  *
  * @since 7.0
  */
@@ -248,17 +252,15 @@ public class ImapIdleChannelAdapter extends MessageProducerSupport implements Be
 	private static jakarta.mail.@Nullable MessagingException getJakartaMailMessagingExceptionFromCause(
 			@Nullable Throwable cause) {
 
-		if (cause == null) {
-			return null;
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>(4));
+		Throwable t = cause;
+		while (t != null && visited.add(t)) {
+			if (t instanceof jakarta.mail.MessagingException messagingException) {
+				return messagingException;
+			}
+			t = t.getCause();
 		}
-		if (cause instanceof jakarta.mail.MessagingException messagingException) {
-			return messagingException;
-		}
-		Throwable nextCause = cause.getCause();
-		if (cause == nextCause) {
-			return null;
-		}
-		return getJakartaMailMessagingExceptionFromCause(nextCause);
+		return null;
 	}
 
 	private class MessageSender implements Consumer<Object> {
