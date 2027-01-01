@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -105,6 +104,10 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 
 	private final Lock lock = new ReentrantLock();
 
+	/**
+	 * The key is an object identity, not the message {@code id}:
+	 * two tasks for the same message must not share their state.
+	 */
 	private final ConcurrentMap<String, Delivery> deliveries = new ConcurrentHashMap<>();
 
 	@SuppressWarnings("NullAway.Init")
@@ -490,7 +493,7 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 		else {
 			UUID messageId = delayedMessage.getHeaders().getId();
 			Assert.state(messageId != null, "'messageId' must not be null");
-			return releaseTaskForMessageId(messageId, new Delivery());
+			return releaseTaskForMessageId(messageId, Delivery.INITIAL);
 		}
 	}
 
@@ -525,7 +528,7 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 
 	private void releaseMessage(Message<?> message) {
 		String identity = ObjectUtils.getIdentityHexString(message);
-		this.deliveries.putIfAbsent(identity, new Delivery());
+		this.deliveries.putIfAbsent(identity, Delivery.INITIAL);
 		try {
 			this.releaseHandler.handleMessage(message);
 			this.deliveries.remove(identity);
@@ -534,7 +537,8 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 			if (getErrorChannel() != null) {
 				ErrorMessage errorMessage = new ErrorMessage(ex,
 						Collections.singletonMap(IntegrationMessageHeaderAccessor.DELIVERY_ATTEMPT,
-								new AtomicInteger(this.deliveries.get(identity).attempts.get() + 1)),
+								new AtomicInteger(
+										this.deliveries.getOrDefault(identity, Delivery.INITIAL).attempts() + 1)),
 						message);
 				try {
 					if (!(getErrorChannel().send(errorMessage))) {
@@ -560,8 +564,11 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 	}
 
 	private boolean rescheduleForRetry(Message<?> message, String identity) {
-		Delivery delivery = this.deliveries.get(identity);
-		if (Objects.requireNonNull(delivery).attempts.incrementAndGet() >= this.maxAttempts) {
+		// Another task for the same message instance may have already removed the entry.
+		Delivery delivery =
+				this.deliveries.compute(identity,
+						(key, value) -> (value != null ? value : Delivery.INITIAL).nextAttempt());
+		if (delivery.attempts() >= this.maxAttempts) {
 			this.logger.error(() -> "Discarding; maximum release attempts reached for: " + message);
 			this.deliveries.remove(identity);
 			return false;
@@ -587,7 +594,7 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 		String identity = ObjectUtils.getIdentityHexString(message);
 		Delivery delivery = this.deliveries.get(identity);
 		UUID messageId = message.getHeaders().getId();
-		if (messageId != null && delivery != null && delivery.transactional) {
+		if (messageId != null && delivery != null && delivery.transactional()) {
 			// The rollback has returned the message to the store: no need to keep a reference to it.
 			this.deliveries.remove(identity);
 			return releaseTaskForMessageId(messageId, delivery);
@@ -607,10 +614,12 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 			this.lock.unlock();
 		}
 
-		Delivery delivery = this.deliveries.get(ObjectUtils.getIdentityHexString(message));
-		delivery.transactional = isRemovalRolledBackOnFailure();
+		boolean transactional = isRemovalRolledBackOnFailure();
+		Delivery delivery =
+				this.deliveries.computeIfPresent(ObjectUtils.getIdentityHexString(message),
+						(key, value) -> new Delivery(value.attempts(), transactional));
 
-		if (removed || (delivery.attempts.get() > 0 && !delivery.transactional)) {
+		if (removed || (delivery != null && delivery.attempts() > 0 && !transactional)) {
 			handleMessageInternal(message);
 		}
 		else {
@@ -709,13 +718,12 @@ public class DelayHandler extends AbstractReplyProducingMessageHandler implement
 
 	}
 
-	private static final class Delivery {
+	private record Delivery(int attempts, boolean transactional) {
 
-		private final AtomicInteger attempts = new AtomicInteger();
+		static final Delivery INITIAL = new Delivery(0, false);
 
-		private boolean transactional;
-
-		Delivery() {
+		Delivery nextAttempt() {
+			return new Delivery(this.attempts + 1, this.transactional);
 		}
 
 	}
