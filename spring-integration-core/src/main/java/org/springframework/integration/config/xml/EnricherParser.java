@@ -33,6 +33,7 @@ import org.springframework.util.xml.DomUtils;
  * @author Kris Jacyna
  * @author Gary Russell
  * @author Ngoc Nhan
+ * @author Joshua Herbert Japheth
  * @since 2.1
  */
 public class EnricherParser extends AbstractConsumerEndpointParser {
@@ -49,6 +50,7 @@ public class EnricherParser extends AbstractConsumerEndpointParser {
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "request-timeout");
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "reply-timeout");
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "requires-reply");
+		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "send-timeout");
 		propertySubElements(element, parserContext, builder);
 
 		headerSubElements(element, parserContext, builder);

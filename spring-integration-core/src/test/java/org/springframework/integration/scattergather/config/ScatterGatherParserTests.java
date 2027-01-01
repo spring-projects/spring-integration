@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Artem Bilan
  * @author Abdul Zaheer
  * @author Glenn Renfro
+ * @author Joshua Herbert Japheth
  *
  * @since 4.1
  */
@@ -67,6 +68,7 @@ public class ScatterGatherParserTests {
 				.isInstanceOf(EventDrivenConsumer.class);
 		assertThat(TestUtils.<Boolean>getPropertyValue(scatterGather, "gatherEndpoint.running")).isTrue();
 		assertThat(TestUtils.<Long>getPropertyValue(scatterGather, "gatherTimeout")).isEqualTo(100L);
+		assertThat(TestUtils.<Long>getPropertyValue(scatterGather, "messagingTemplate.sendTimeout")).isEqualTo(1234L);
 
 		assertThat(this.beanFactory.containsBean("myGatherer")).isTrue();
 		Object gatherer = this.beanFactory.getBean("myGatherer");

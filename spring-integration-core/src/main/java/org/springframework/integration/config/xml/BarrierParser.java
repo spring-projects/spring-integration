@@ -17,6 +17,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author Joshua Herbert Japheth
  *
  * @since 4.2
  */
@@ -39,6 +40,7 @@ public class BarrierParser extends AbstractConsumerEndpointParser {
 				"CorrelationStrategy", element, handlerBuilder, null, parserContext);
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(handlerBuilder, element, "requires-reply");
 		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(handlerBuilder, element, "discard-channel");
+		IntegrationNamespaceUtils.setValueIfAttributeDefined(handlerBuilder, element, "send-timeout");
 		return handlerBuilder;
 	}
 

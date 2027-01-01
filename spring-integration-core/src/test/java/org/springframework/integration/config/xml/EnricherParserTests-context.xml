@@ -27,6 +27,7 @@
 	<enricher id="enricher" input-channel="input"
 	                        request-channel="requests1" request-timeout="1234"
 	                        reply-timeout="9876" reply-channel="replies"
+	                        send-timeout="5678"
 	                        order="99" should-clone-payload="true" output-channel="output">
 		<property name="name" expression="payload.sourceName"/>
 		<property name="age" value="42"/>

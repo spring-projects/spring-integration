@@ -19,6 +19,7 @@ import org.springframework.integration.rsocket.outbound.RSocketOutboundGateway;
  * Parser for the 'outbound-gateway' element of the rsocket namespace.
  *
  * @author Artem Bilan
+ * @author Joshua Herbert Japheth
  *
  * @since 5.2
  */
@@ -43,6 +44,8 @@ public class RSocketOutboundGatewayParser extends AbstractConsumerEndpointParser
 		populateValueOrExpressionIfAny(builder, element, parserContext, "publisher-element-type");
 		populateValueOrExpressionIfAny(builder, element, parserContext, "expected-response-type");
 		populateValueOrExpressionIfAny(builder, element, parserContext, "metadata");
+		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(builder, element, "reply-channel", "outputChannel");
+		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "reply-timeout", "sendTimeout");
 		return builder;
 	}
 

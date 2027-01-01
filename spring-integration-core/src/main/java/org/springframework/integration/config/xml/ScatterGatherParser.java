@@ -30,6 +30,7 @@ import org.springframework.util.xml.DomUtils;
  *
  * @author Artem Bilan
  * @author Gary Russell
+ * @author Joshua Herbert Japheth
  *
  * @since 4.1
  */
@@ -70,6 +71,7 @@ public class ScatterGatherParser extends AbstractConsumerEndpointParser {
 		IntegrationNamespaceUtils.setReferenceIfAttributeDefined(builder, element, "gather-channel");
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "gather-timeout");
 		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "requires-reply");
+		IntegrationNamespaceUtils.setValueIfAttributeDefined(builder, element, "send-timeout");
 
 		return builder;
 	}
