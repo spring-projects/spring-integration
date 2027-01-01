@@ -8,14 +8,17 @@ package org.springframework.integration.handler;
 import java.time.Duration;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +47,7 @@ import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.MessageHandlingException;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.support.GenericMessage;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +60,7 @@ import static org.awaitility.Awaitility.await;
  * @author Gunnar Hillert
  * @author Gary Russell
  * @author Glenn Renfro
+ * @author Tanishq Choudhary
  *
  * @since 1.0.3
  */
@@ -517,6 +522,72 @@ public class DelayHandlerTests implements TestApplicationContextAware {
 				.atMost(Duration.ofSeconds(20))
 				.pollDelay(Duration.ofMillis(10))
 				.until(() -> works.size() == 1);
+	}
+
+	@Test
+	public void testSecondTaskForSameMessageIsSkippedWhenFirstHasReleasedIt() {
+		Queue<Runnable> tasks = captureScheduledTasks();
+		AtomicInteger released = new AtomicInteger();
+		this.delayHandler.setOutputChannel((message, timeout) -> released.incrementAndGet() > 0);
+		this.delayHandler.setDelayedAdviceChain(List.of((MethodInterceptor) invocation -> {
+			Runnable otherTask = tasks.poll();
+			if (otherTask != null) {
+				otherTask.run();
+			}
+			return invocation.proceed();
+		}));
+		scheduleSameMessageTwice(tasks);
+
+		tasks.remove().run();
+
+		assertThat(released.get()).isEqualTo(1);
+		assertThat(tasks).isEmpty();
+		assertThat(TestUtils.<Map<?, ?>>getPropertyValue(this.delayHandler, "deliveries")).isEmpty();
+	}
+
+	@Test
+	public void testRetryWhenSecondTaskForSameMessageIsSkippedInBetween() {
+		Queue<Runnable> tasks = captureScheduledTasks();
+		AtomicInteger attempts = new AtomicInteger();
+		this.delayHandler.setOutputChannel((message, timeout) -> {
+			if (attempts.incrementAndGet() == 1) {
+				tasks.remove().run();
+				throw new MessagingException(message);
+			}
+			return true;
+		});
+		scheduleSameMessageTwice(tasks);
+
+		tasks.remove().run();
+		assertThat(attempts.get()).isEqualTo(1);
+		assertThat(tasks).hasSize(1);
+
+		tasks.remove().run();
+		assertThat(attempts.get()).isEqualTo(2);
+		assertThat(tasks).isEmpty();
+		assertThat(TestUtils.<Map<?, ?>>getPropertyValue(this.delayHandler, "deliveries")).isEmpty();
+	}
+
+	private Queue<Runnable> captureScheduledTasks() {
+		Queue<Runnable> tasks = new LinkedBlockingQueue<>();
+		TaskScheduler capturingScheduler = Mockito.mock(TaskScheduler.class, invocation -> {
+			tasks.add(invocation.getArgument(0));
+			return null;
+		});
+		this.delayHandler.setTaskScheduler(capturingScheduler);
+		return tasks;
+	}
+
+	private void scheduleSameMessageTwice(Queue<Runnable> tasks) {
+		this.delayHandler.setDefaultDelay(10_000);
+		startDelayerHandler();
+		this.input.send(new GenericMessage<>("foo"));
+		Runnable releaseTask = tasks.remove();
+		this.delayHandler.reschedulePersistedMessages();
+		// Schedules the second release for the same message instance
+		tasks.remove().run();
+		tasks.add(releaseTask);
+		assertThat(tasks).hasSize(2);
 	}
 
 	private void waitForLatch(long timeout) {
