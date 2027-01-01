@@ -47,7 +47,8 @@
 								  collection-name="foo"
 								  query="{'name' : 'foo'}"
 								  request-channel="in"
-								  reply-channel="out"/>
+								  reply-channel="out"
+								  requires-reply="false"/>
 
 	<int-mongodb:outbound-gateway id="fullConfigWithMongoDbCollectionCallback"
 								  mongo-template="mongoDbTemplate"

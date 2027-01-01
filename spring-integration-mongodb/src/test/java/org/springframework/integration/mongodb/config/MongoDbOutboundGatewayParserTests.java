@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * @author Xavier Padro
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Zain Qureshi
  *
  * @since 5.0
  */
@@ -63,6 +64,7 @@ public class MongoDbOutboundGatewayParserTests {
 		assertThat(TestUtils.<String>getPropertyValue(gateway, "collectionNameExpression.literalValue"))
 				.isEqualTo("foo");
 		assertThat(TestUtils.<Long>getPropertyValue(gateway, "messagingTemplate.sendTimeout")).isEqualTo(30000L);
+		assertThat(TestUtils.<Boolean>getPropertyValue(gateway, "requiresReply")).isTrue();
 
 		assertThat(endpoint).isInstanceOf(PollingConsumer.class);
 		MessageHandler handler = TestUtils.getPropertyValue(endpoint, "handler");
@@ -112,6 +114,7 @@ public class MongoDbOutboundGatewayParserTests {
 		assertThat(TestUtils.<Object>getPropertyValue(gateway, "collectionNameExpression"))
 				.isInstanceOf(LiteralExpression.class);
 		assertThat(TestUtils.<String>getPropertyValue(gateway, "collectionNameExpression.literalValue")).isEqualTo("foo");
+		assertThat(TestUtils.<Boolean>getPropertyValue(gateway, "requiresReply")).isFalse();
 	}
 
 	@Test
