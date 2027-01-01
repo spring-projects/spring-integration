@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Joshua Herbert Japheth
  *
  * @since 4.2
  *
@@ -73,6 +74,7 @@ public class BarrierParserTests {
 		assertThat(TestUtils.<Long>getPropertyValue(handler, "requestTimeout")).isEqualTo(10000L);
 		assertThat(TestUtils.<Long>getPropertyValue(handler, "triggerTimeout")).isEqualTo(5000L);
 		assertThat(TestUtils.<Boolean>getPropertyValue(handler, "requiresReply")).isTrue();
+		assertThat(TestUtils.<Long>getPropertyValue(handler, "messagingTemplate.sendTimeout")).isEqualTo(1234L);
 		assertThat(TestUtils.<Object>getPropertyValue(this.barrier2, "handler.correlationStrategy"))
 				.isInstanceOf(HeaderAttributeCorrelationStrategy.class);
 		assertThat(TestUtils.<Object>getPropertyValue(this.barrier3, "handler.messageGroupProcessor"))

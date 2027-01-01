@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Gary Russell
  * @author Artem Bilan
  * @author Glenn Renfro
+ * @author Joshua Herbert Japheth
  *
  * @since 2.1
  */
@@ -91,9 +92,11 @@ public class EnricherParserTests {
 
 		Long requestTimeout = TestUtils.getPropertyValue(endpoint, "handler.requestTimeout");
 		Long replyTimeout = TestUtils.getPropertyValue(endpoint, "handler.replyTimeout");
+		Long sendTimeout = TestUtils.getPropertyValue(endpoint, "handler.messagingTemplate.sendTimeout");
 
 		assertThat(requestTimeout).isEqualTo(Long.valueOf(1234L));
 		assertThat(replyTimeout).isEqualTo(Long.valueOf(9876L));
+		assertThat(sendTimeout).isEqualTo(5678L);
 	}
 
 	@Test

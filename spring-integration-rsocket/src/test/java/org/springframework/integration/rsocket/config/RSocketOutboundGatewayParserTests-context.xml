@@ -14,12 +14,16 @@
 
 	<int:channel id="requestChannel"/>
 
+	<int:channel id="replyChannel"/>
+
 	<int-rsocket:outbound-gateway id="outboundGateway"
 								  client-rsocket-connector="clientRSocketConnector"
 								  auto-startup="false"
 								  interaction-model="fireAndForget"
 								  route-expression="'testRoute'"
 								  request-channel="requestChannel"
+								  reply-channel="replyChannel"
+								  reply-timeout="1234"
 								  publisher-element-type="byte[]"
 								  expected-response-type="java.util.Date"
 								  metadata-expression="{'metadata': new org.springframework.util.MimeType('*')}"/>
