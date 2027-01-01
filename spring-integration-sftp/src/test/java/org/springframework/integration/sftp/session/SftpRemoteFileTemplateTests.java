@@ -39,6 +39,9 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * @author Gary Russell
@@ -47,6 +50,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
  * @author Glenn Renfro
  * @author Adam Yang
  * @author WooSeung Kim
+ * @author Yingzi Zhang
  *
  * @since 4.1
  */
@@ -251,6 +255,26 @@ public class SftpRemoteFileTemplateTests extends SftpTestSupport implements Test
 				.isSameAs(TestUtils.getPropertyValue(session, "targetSession"));
 
 		newSession.close();
+	}
+
+	@Test
+	public void sessionIsDirtyOnCircularCauseChain() {
+		SessionFactory<SftpClient.DirEntry> sessionFactory = mock();
+		Session<SftpClient.DirEntry> session = mock();
+		when(sessionFactory.getSession()).thenReturn(session);
+		SftpRemoteFileTemplate template = new SftpRemoteFileTemplate(sessionFactory);
+		RuntimeException outer = new RuntimeException("outer");
+		RuntimeException inner = new RuntimeException("inner", outer);
+		outer.initCause(inner);
+
+		assertThatExceptionOfType(MessagingException.class)
+				.isThrownBy(() -> template.execute(s -> {
+					throw outer;
+				}))
+				.withCause(outer);
+
+		verify(session).dirty();
+		verify(session).close();
 	}
 
 	@Configuration

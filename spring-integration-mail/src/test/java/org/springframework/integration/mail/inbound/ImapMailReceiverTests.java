@@ -50,6 +50,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.RetryingTest;
 import org.mockito.Mockito;
 
@@ -81,6 +82,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willDoNothing;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -97,6 +99,7 @@ import static org.mockito.Mockito.when;
  * @author Dominik Simmen
  * @author Filip Hrisafov
  * @author Glenn Renfro
+ * @author Yingzi Zhang
  */
 @SpringJUnitConfig(
 		locations =
@@ -840,6 +843,28 @@ public class ImapMailReceiverTests implements TestApplicationContextAware {
 		assertThat(latch.await(60, TimeUnit.SECONDS)).isTrue();
 		verify(store, atLeast(3)).connect();
 
+		adapter.stop();
+	}
+
+	@Test
+	public void idleTaskStopsOnCircularCauseChain() throws Exception {
+		ImapMailReceiver receiver = mock();
+		RuntimeException outer = new RuntimeException("outer");
+		RuntimeException inner = new RuntimeException("inner", outer);
+		outer.initCause(inner);
+		willThrow(outer).given(receiver).waitForNewMessages();
+		ImapIdleChannelAdapter adapter = new ImapIdleChannelAdapter(receiver);
+		adapter.setTaskExecutor(Runnable::run);
+		List<Object> events = new ArrayList<>();
+		adapter.setApplicationEventPublisher(events::add);
+		adapter.setBeanFactory(TEST_INTEGRATION_CONTEXT);
+		adapter.afterPropertiesSet();
+
+		adapter.start();
+
+		assertThat(events).singleElement()
+				.isInstanceOfSatisfying(ImapIdleChannelAdapter.ImapIdleExceptionEvent.class,
+						event -> assertThat(event.getCause()).isSameAs(outer));
 		adapter.stop();
 	}
 
