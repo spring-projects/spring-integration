@@ -5,6 +5,7 @@
 
 package org.springframework.integration.amqp.outbound;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 
 import org.jspecify.annotations.Nullable;
@@ -33,6 +34,7 @@ import org.springframework.util.Assert;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author WooSeung Kim
  *
  * @since 4.3
  *
@@ -83,8 +85,9 @@ public class AsyncAmqpOutboundGateway extends AbstractAmqpOutboundEndpoint {
 		RabbitMessageFuture future = this.template.sendAndReceive(generateExchangeName(requestMessage),
 				generateRoutingKey(requestMessage), amqpMessage);
 		CorrelationData correlationData = generateCorrelationData(requestMessage);
-		if (correlationData != null) {
-			future.getConfirm().whenComplete(new CorrelationCallback(correlationData, future));
+		CompletableFuture<Boolean> confirm = future.getConfirm();
+		if (correlationData != null && confirm != null) {
+			confirm.whenComplete(new CorrelationCallback(correlationData, future));
 		}
 		future.whenComplete(new FutureCallback(requestMessage, correlationData));
 		return null;

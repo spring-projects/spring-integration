@@ -7,6 +7,8 @@ package org.springframework.integration.amqp.support;
 
 import java.io.Serial;
 
+import org.jspecify.annotations.Nullable;
+
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessagingException;
 
@@ -16,6 +18,7 @@ import org.springframework.messaging.MessagingException;
  *
  * @author Gary Russell
  * @author Artem Bilan
+ * @author WooSeung Kim
  *
  * @since 4.3.12
  *
@@ -25,11 +28,11 @@ public class NackedAmqpMessageException extends MessagingException {
 	@Serial
 	private static final long serialVersionUID = 1L;
 
-	private final String nackReason;
+	private final @Nullable String nackReason;
 
 	private final transient Object correlationData;
 
-	public NackedAmqpMessageException(Message<?> message, Object correlationData, String nackReason) {
+	public NackedAmqpMessageException(Message<?> message, Object correlationData, @Nullable String nackReason) {
 		super(message);
 		this.correlationData = correlationData;
 		this.nackReason = nackReason;
@@ -39,7 +42,11 @@ public class NackedAmqpMessageException extends MessagingException {
 		return this.correlationData;
 	}
 
-	public String getNackReason() {
+	/**
+	 * Return the reason for the nack, if any.
+	 * @return the reason, or {@code null} if none is available.
+	 */
+	public @Nullable String getNackReason() {
 		return this.nackReason;
 	}
 
