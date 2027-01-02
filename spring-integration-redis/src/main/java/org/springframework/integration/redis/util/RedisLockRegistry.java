@@ -108,6 +108,7 @@ import org.springframework.util.ReflectionUtils;
  * @author Li Yifan
  * @author Seunghyeon An
  * @author Peter Isberg
+ * @author Aryan Mori
  *
  * @since 4.0
  *
@@ -687,17 +688,15 @@ public final class RedisLockRegistry
 				ReflectionUtils.rethrowRuntimeException(e);
 			}
 			finally {
+				// Stop the renewal even if the key could not be removed: otherwise it is never going to expire.
+				// Must be done before releasing the local lock to not cancel the renewal of the next owner.
+				stopRenew();
 				this.localLock.unlock();
 			}
 		}
 
 		private void removeLockKey() {
-			boolean unlinkResult = removeLockKeyInnerUnlink();
-			if (unlinkResult) {
-				// Lock key successfully removed
-				stopRenew();
-			}
-			else {
+			if (!removeLockKeyInnerUnlink()) {
 				throw new ConcurrentModificationException("Lock was released in the store due to expiration. " +
 						"The integrity of data protected by this lock may have been compromised.");
 			}

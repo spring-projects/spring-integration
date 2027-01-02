@@ -43,6 +43,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.BoundValueOperations;
@@ -61,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -80,6 +82,7 @@ import static org.mockito.Mockito.mock;
  * @author Yordan Tsintsov
  * @author Yingzi Zhang
  * @author Peter Isberg
+ * @author Aryan Mori
  *
  * @since 4.0
  *
@@ -681,6 +684,43 @@ class RedisLockRegistryTests implements RedisContainerTest {
 		assertThat(renewalTasks).allMatch(Future::isCancelled);
 		registry.destroy();
 		renewalTaskScheduler.destroy();
+	}
+
+	@Test
+	void renewalIsStoppedWhenUnlockFails() throws InterruptedException {
+		AtomicBoolean redisAvailable = new AtomicBoolean(true);
+		RedisConnectionFactory unstableConnectionFactory = mock(RedisConnectionFactory.class, invocation -> {
+			if (!redisAvailable.get()) {
+				throw new RedisConnectionFailureException("Redis is not available");
+			}
+			return delegatesTo(redisConnectionFactory).answer(invocation);
+		});
+		ThreadPoolTaskScheduler renewalTaskScheduler = new ThreadPoolTaskScheduler();
+		renewalTaskScheduler.initialize();
+		RedisLockRegistry registry = new RedisLockRegistry(unstableConnectionFactory, this.registryKey, 1000);
+		registry.setRenewalTaskScheduler(renewalTaskScheduler);
+		registry.setRedisLockType(testRedisLockType);
+		RedisLockRegistry registryOfAnotherProcess = new RedisLockRegistry(redisConnectionFactory, this.registryKey);
+		registryOfAnotherProcess.setRedisLockType(testRedisLockType);
+
+		Lock lock = registry.obtain("testLock");
+		lock.lock();
+
+		try {
+			redisAvailable.set(false);
+			assertThatExceptionOfType(RedisConnectionFailureException.class).isThrownBy(lock::unlock);
+			redisAvailable.set(true);
+
+			Lock lockOfAnotherProcess = registryOfAnotherProcess.obtain("testLock");
+			// Without renewal the key expires, so the lock becomes available for other processes
+			assertThat(lockOfAnotherProcess.tryLock(2, TimeUnit.SECONDS)).isTrue();
+			lockOfAnotherProcess.unlock();
+		}
+		finally {
+			registry.destroy();
+			registryOfAnotherProcess.destroy();
+			renewalTaskScheduler.destroy();
+		}
 	}
 
 	@Test
